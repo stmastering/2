@@ -218,6 +218,7 @@ struct App {
     res: Option<egui::TextureHandle>,
     mask_tex: Option<egui::TextureHandle>,
     show_mask: bool,
+    mask_opacity: f32,
     size: (usize, usize),
     full_size: (u32, u32),
     status: String,
@@ -279,7 +280,7 @@ impl App {
         std::thread::spawn(move || worker(wrx, wtx, ctx, max_side));
         let mut app = App {
             tx, thumbs, rx, ctl: Ctl::new(), items: vec![], sel: None, strength: 0.45, healed: false, protect: true, acne: false, gen: 0, busy: false, writing: false, last_change: None,
-            orig: None, res: None, mask_tex: None, show_mask: false, size: (0, 0), full_size: (0, 0), status: "Нет выбранного файла".into(), show_orig: false, zoom: 1.0,
+            orig: None, res: None, mask_tex: None, show_mask: false, mask_opacity: 0.68, size: (0, 0), full_size: (0, 0), status: "Нет выбранного файла".into(), show_orig: false, zoom: 1.0,
             pan: egui::Vec2::ZERO, fit: true, cur: None,
             #[cfg(test)]
             close_rects: Vec::new(),
@@ -509,6 +510,10 @@ impl App {
                         self.show_orig = !self.show_orig;
                     }
                     if button(ui, "Маска Heal", self.show_mask, loaded && self.mask_tex.is_some()).on_hover_text("Показать точную область и мягкие края коррекции Heal").clicked() { self.show_mask = !self.show_mask; }
+                    if self.show_mask {
+                        ui.spacing_mut().slider_width = 62.0;
+                        ui.add(egui::Slider::new(&mut self.mask_opacity, 0.10..=1.0).show_value(false).text("Прозрачность"));
+                    }
                     if button(ui, "Вписать", false, loaded).on_hover_text("Вписать кадр в окно").clicked() {
                         self.fit = true;
                     }
@@ -644,7 +649,7 @@ impl App {
                 let r = egui::Rect::from_center_size(canvas.center() + self.pan, egui::vec2(iw, ih) * self.zoom);
                 let t = if self.show_orig { orig } else { self.res.as_ref().unwrap_or(orig) };
                 ui.painter_at(canvas).image(t.id(), r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
-                if self.show_mask { if let Some(mask) = &self.mask_tex { ui.painter_at(canvas).image(mask.id(), r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE); } }
+                if self.show_mask { if let Some(mask) = &self.mask_tex { ui.painter_at(canvas).image(mask.id(), r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::from_white_alpha((self.mask_opacity.clamp(0.0, 1.0) * 255.0) as u8)); } }
             } else {
                 painter.text(rect.center() - egui::vec2(0.0, 150.0), egui::Align2::CENTER_CENTER, "Простая ретушь. Ничего лишнего.", egui::FontId::proportional(26.0), Color32::WHITE);
                 painter.text(rect.center() - egui::vec2(0.0, 95.0), egui::Align2::CENTER_CENTER, "Откройте JPEG, PNG или TIFF либо перетащите файлы в окно.\nАвтоматическая ретушь убирает воспалённые пятна и сохраняет текстуру кожи.", egui::FontId::proportional(17.0), MUTED);
@@ -758,6 +763,7 @@ mod tests {
                 .collect(),
             sel: None,
             strength: 0.45,
+            mask_opacity: 0.68,
             healed: false,
             protect: false,
             acne: false,
