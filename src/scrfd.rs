@@ -15,7 +15,7 @@ fn model_path() -> Result<std::path::PathBuf, String> {
 }
 
 fn init() -> Result<Mutex<Session>, String> {
-    crate::yunet::init_runtime()?;
+    crate::ort_runtime::init()?;
     let path = model_path()?;
     let session = Session::builder().map_err(|e| e.to_string())?
         .with_intra_threads(2).map_err(|e| e.to_string())?

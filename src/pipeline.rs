@@ -66,8 +66,11 @@ impl Prepared {
         // 2. лицо: по нему строятся зоны-исключения (глаза, брови, рот)
         let scrfd = crate::scrfd::detect(&img).unwrap_or_else(|e| { eprintln!("SCRFD: {e}"); Vec::new() });
         let dense = crate::mediapipe_face::detect(&img).unwrap_or_else(|e| { eprintln!("MediaPipe Face Landmarker: {e}"); Vec::new() });
+        // SCRFD provides robust face proposals; MediaPipe supplies the dense
+        // geometry. If SCRFD is unavailable or finds nothing, use MediaPipe
+        // directly rather than falling back to a second detector.
         let faces = if scrfd.is_empty() {
-            if dense.is_empty() { crate::yunet::detect(&img) } else { dense }
+            dense
         } else {
             let mut refined = Vec::with_capacity(scrfd.len());
             for face in scrfd {

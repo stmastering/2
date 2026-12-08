@@ -28,7 +28,7 @@ fn init()->Result<Mutex<FaceLandmarker>,String>{
 const OVAL:[usize;36]=[10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109];
 
 pub fn detect(img:&Img)->Result<Vec<Face>,String>{
-    crate::yunet::init_runtime()?;
+    
     let rgb=img.to_rgb8();
     let image=Image::from_rgb(Size{width:img.w as u32,height:img.h as u32},rgb.as_raw()).map_err(|e|e.to_string())?;
     let mut task=TASK.get_or_init(init).as_ref().map_err(Clone::clone)?.lock().map_err(|e|e.to_string())?;

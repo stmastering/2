@@ -150,7 +150,7 @@ try {
 
         $Licenses = Join-Path $Stage "licenses"
         New-Item -ItemType Directory -Force -Path $Licenses | Out-Null
-        foreach ($File in @("YuNet-LICENSE.txt", "MediaPipe-LICENSE.txt", "MediaPipe-NOTICE.txt")) {
+        foreach ($File in @("MediaPipe-LICENSE.txt", "MediaPipe-NOTICE.txt")) {
             $Source = Join-Path $Root "models\$File"
             if (Test-Path $Source) { Copy-Item $Source $Licenses }
         }
