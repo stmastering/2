@@ -72,9 +72,7 @@ pub fn export_heal(rgb: &mut RgbImage, p: &Prepared, strength: f32, acne: bool, 
     params.heal.s = strength;
     params.acne = acne;
     let out = pipeline::run(p, &params, cache, &ctl.scoped(0.0, 0.82))?;
-    if out.defects > 0 {
-        apply_delta(rgb, &p.img, &out.img, &p.skin, ctl)?;
-    }
+    apply_delta(rgb, &p.img, &out.img, &p.skin, ctl)?;
     ctl.check()?;
     ctl.set(0.95);
     Ok(())
