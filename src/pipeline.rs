@@ -64,7 +64,25 @@ impl Prepared {
         // 1. цветовая маска кожи по всему кадру
         let (soft_all, raw, scale) = crate::skin::skin_mask(&img);
         // 2. лицо: по нему строятся зоны-исключения (глаза, брови, рот)
-        let faces = crate::yunet::detect(&img);
+        let scrfd = crate::scrfd::detect(&img).unwrap_or_else(|e| { eprintln!("SCRFD: {e}"); Vec::new() });
+        let dense = crate::mediapipe_face::detect(&img).unwrap_or_else(|e| { eprintln!("MediaPipe Face Landmarker: {e}"); Vec::new() });
+        let faces = if scrfd.is_empty() {
+            if dense.is_empty() { crate::yunet::detect(&img) } else { dense }
+        } else {
+            let mut refined = Vec::with_capacity(scrfd.len());
+            for face in scrfd {
+                let g = crate::face::Geometry::of(&face);
+                let matched = dense.iter().filter(|d| {
+                    let dg = crate::face::Geometry::of(d);
+                    (g.eye_mid.0-dg.eye_mid.0).hypot(g.eye_mid.1-dg.eye_mid.1) < g.eye_dist.max(dg.eye_dist)*0.75
+                }).min_by(|a,b| {
+                    let da = crate::face::Geometry::of(a); let db = crate::face::Geometry::of(b);
+                    (g.eye_mid.0-da.eye_mid.0).hypot(g.eye_mid.1-da.eye_mid.1).total_cmp(&(g.eye_mid.0-db.eye_mid.0).hypot(g.eye_mid.1-db.eye_mid.1))
+                });
+                refined.push(matched.copied().unwrap_or(face));
+            }
+            refined
+        };
         // 3. маски: кожа внутри лица + «настоящая кожа» по цветовому гейту
         let (skin, raw, clean, protection_error) = match crate::skin::masks_with_protection(&img, &faces, soft_all, raw, scale, protect) {
             Ok(m) => (m.soft, m.raw, m.clean, None),
