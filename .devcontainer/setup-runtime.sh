@@ -18,11 +18,12 @@ python3 - "$ORT_NUPKG" "$RUNTIME" <<'PY'
 import sys, zipfile, pathlib
 archive, destination = sys.argv[1:]
 with zipfile.ZipFile(archive) as z:
-    matches = [n for n in z.namelist() if n.endswith("/linux-x64/native/libonnxruntime.so.1.23.2")]
-    if len(matches) != 1:
-        raise SystemExit(f"Expected one Linux ONNX Runtime library, found {matches}")
+    matches = [n for n in z.namelist() if n.startswith("runtimes/linux-x64/native/") and pathlib.PurePosixPath(n).name in ("libonnxruntime.so", "libonnxruntime.so.1.23.2")]
+    if not matches:
+        raise SystemExit("Linux ONNX Runtime shared library was not found in the NuGet package")
+    preferred = next((n for n in matches if n.endswith("libonnxruntime.so.1.23.2")), matches[0])
     target = pathlib.Path(destination) / "libonnxruntime.so.1.23.2"
-    target.write_bytes(z.read(matches[0]))
+    target.write_bytes(z.read(preferred))
     target.chmod(0o755)
 PY
 
