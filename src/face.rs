@@ -11,8 +11,8 @@ pub const LM_MOUTH_R: usize = 3;
 pub const LM_MOUTH_L: usize = 4;
 
 // геометрия лица в долях от расстояния между глазами (как в Python-проекте)
-const FACE_SIDE: f32 = 1.25;
-const FACE_CENTRE: f32 = 0.40;
+const FACE_SIDE: f32 = 1.30;
+const FACE_CENTRE: f32 = 0.25;
 const EYE_RADIUS: f32 = 0.30;
 const BROW_OFFSET: f32 = 0.35;
 const BROW_AXIS_X: f32 = 0.42;
@@ -200,7 +200,7 @@ pub fn face_region_mask(w: usize, h: usize, face: &Face) -> Plane {
     let g = Geometry::of(face);
     let ang = g.angle_deg();
     let centre = (g.eye_mid.0 + g.axis.0 * g.eye_to_mouth * FACE_CENTRE, g.eye_mid.1 + g.axis.1 * g.eye_to_mouth * FACE_CENTRE);
-    let semi_major = (g.eye_to_mouth * 1.35).max(g.eye_dist);
+    let semi_major = (g.eye_to_mouth * 1.55).max(g.eye_dist);
     let semi_minor = (g.eye_dist * FACE_SIDE).max(g.eye_to_mouth * 0.85);
     ellipse(&mut m, w, h, centre, semi_major, semi_minor, ang);
     // отступ от края эллипса, чтобы не зацепить волосы и фон
@@ -388,5 +388,6 @@ mod tests {
         let r = face_region_mask(w, h, &f);
         assert!(r[130 * w + 80] < 0.5, "рот должен быть вырезан");
         assert!(r[60 * w + 80] > 0.5, "нос должен быть в области лица");
+        assert!(r[22 * w + 80] > 0.5, "лоб должен входить в область ретуши");
     }
 }
