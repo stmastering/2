@@ -122,8 +122,13 @@ pub fn heal(
         cur = r.img;
     }
     // A separate low-amplitude Lab correction reduces residual local redness
-    // even when no discrete lesion component passes the spot detector.
-    cur = crate::redness::reduce(&cur, skin, exclusion, scale, strength, &ctl.scoped(0.85,0.15))?;
+    // even when no discrete lesion component passes the spot detector. Include
+    // its effective per-pixel coverage in the preview mask as well.
+    let (reduced, redness_mask) = crate::redness::reduce(&cur, skin, exclusion, scale, strength, &ctl.scoped(0.85,0.15))?;
+    for (dst, src) in mask.iter_mut().zip(redness_mask) {
+        *dst = dst.max(src);
+    }
+    cur = reduced;
     Ok(HealResult { img: cur, count, mask })
 }
 

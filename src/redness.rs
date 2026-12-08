@@ -28,11 +28,11 @@ fn lab_to_rgb(l: f32, a: f32, b: f32) -> [f32; 3] {
 }
 
 pub fn reduce(img: &Img, skin_mask: &[f32], exclusion: &[f32], scale: f32,
-              strength: f32, ctl: &Ctl) -> Result<Img, Cancelled> {
+              strength: f32, ctl: &Ctl) -> Result<(Img, Vec<f32>), Cancelled> {
     let (w,h) = (img.w,img.h);
     let n = w*h;
     if strength <= 0.001 || skin_mask.len()!=n || exclusion.len()!=n {
-        return Ok(img.clone());
+        return Ok((img.clone(), vec![0.0; n]));
     }
     ctl.check()?;
     let (l,a,b) = skin::to_lab(img);
@@ -41,7 +41,8 @@ pub fn reduce(img: &Img, skin_mask: &[f32], exclusion: &[f32], scale: f32,
     let sigma = (0.045 * scale).clamp(4.0, 34.0);
     let local_a = blur(&a,w,h,sigma);
     let mut out = img.clone();
-    out.d.par_chunks_mut(3).enumerate().for_each(|(i,p)| {
+    let mut mask = vec![0.0f32; n];
+    out.d.par_chunks_mut(3).zip(mask.par_iter_mut()).enumerate().for_each(|(i,(p,mask_alpha))| {
         let eligible = skin_mask[i].clamp(0.0,1.0) * (1.0-exclusion[i].clamp(0.0,1.0));
         if eligible < 0.05 { return; }
         // a* is the red-green axis. Correct only redness above local skin tone;
@@ -52,6 +53,7 @@ pub fn reduce(img: &Img, skin_mask: &[f32], exclusion: &[f32], scale: f32,
         let correction = (excess.min(5.0) * 0.78 * strength * gate * eligible)
             .clamp(0.0, 3.0 * strength);
         if correction < 0.015 { return; }
+        *mask_alpha = (gate * eligible * strength.clamp(0.0, 1.0)).clamp(0.0, 1.0);
         let rgb = lab_to_rgb(l[i], a[i]-correction, b[i]);
         p[0] = rgb[0].clamp(0.0,1.0);
         p[1] = rgb[1].clamp(0.0,1.0);
@@ -59,7 +61,7 @@ pub fn reduce(img: &Img, skin_mask: &[f32], exclusion: &[f32], scale: f32,
     });
     ctl.check()?;
     ctl.set(1.0);
-    Ok(out)
+    Ok((out, mask))
 }
 
 #[cfg(test)]
@@ -76,7 +78,8 @@ mod tests {
     #[test]
     fn no_mask_means_no_change() {
         let img=Img{w:2,h:2,d:vec![0.5;12]};
-        let out=reduce(&img,&[0.0;4],&[0.0;4],100.0,0.8,&Ctl::new()).unwrap();
+        let (out, mask)=reduce(&img,&[0.0;4],&[0.0;4],100.0,0.8,&Ctl::new()).unwrap();
         assert_eq!(img.d,out.d);
+        assert!(mask.iter().all(|&v| v == 0.0));
     }
 }
