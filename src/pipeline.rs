@@ -95,6 +95,11 @@ impl Prepared {
             for idx in unused { refined.push(dense[idx]); }
             refined
         };
+        // Keep the public detector contract bounded even when SCRFD and
+        // MediaPipe contribute complementary, non-overlapping proposals.
+        let mut faces = faces;
+        faces.sort_by(|a, b| b.score.total_cmp(&a.score));
+        faces.truncate(12);
         // 3. маски: кожа внутри лица + «настоящая кожа» по цветовому гейту
         let (skin, raw, clean, protection_error) = match crate::skin::masks_with_protection(&img, &faces, soft_all, raw, scale, protect) {
             Ok(m) => (m.soft, m.raw, m.clean, None),

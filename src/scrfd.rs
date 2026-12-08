@@ -8,6 +8,7 @@ const SIDE: usize = 640;
 const TILE: usize = 1024;
 const TILE_OVERLAP: usize = 256;
 const SCORE_THRESHOLD: f32 = 0.55;
+const MAX_FACES: usize = 12;
 static SESSION: OnceLock<Result<Mutex<Session>, String>> = OnceLock::new();
 
 fn model_path() -> Result<std::path::PathBuf, String> {
@@ -108,8 +109,12 @@ fn crop_img(img: &Img, x0: usize, y0: usize, w: usize, h: usize) -> Img {
     Img { w, h, d }
 }
 fn infer(img: &Img) -> Result<Vec<Face>, String> {
-    let mut candidates = infer_view(img, 0, 0, img.w)?;
-    if img.w > TILE || img.h > TILE {
+    let mut candidates = Vec::new();
+    if img.w <= TILE && img.h <= TILE {
+        candidates.extend(infer_view(img, 0, 0, img.w)?);
+    } else {
+        // For high-resolution images avoid resizing a full 24–45 MP frame.
+        // Work on bounded 1024 px crops with overlap instead.
         for y in tile_starts(img.h) {
             for x in tile_starts(img.w) {
                 let tw = (img.w-x).min(TILE);
@@ -121,7 +126,10 @@ fn infer(img: &Img) -> Result<Vec<Face>, String> {
     candidates.sort_by(|a,b|b.face.score.total_cmp(&a.face.score));
     let mut selected: Vec<Candidate> = Vec::new();
     for c in candidates {
-        if selected.iter().all(|s|iou(c.bounds,s.bounds)<0.40) { selected.push(c); }
+        if selected.iter().all(|s|iou(c.bounds,s.bounds)<0.40) {
+            selected.push(c);
+            if selected.len() == MAX_FACES { break; }
+        }
     }
     Ok(selected.into_iter().map(|c|c.face).collect())
 }

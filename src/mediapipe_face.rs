@@ -20,7 +20,7 @@ fn init()->Result<Mutex<FaceLandmarker>,String>{
     let task=FaceLandmarker::builder(ModelSource::path(path))
         .min_face_detection_confidence(Confidence::new(0.55).map_err(|e|e.to_string())?)
         .min_face_presence_confidence(Confidence::new(0.55).map_err(|e|e.to_string())?)
-        .num_faces(NonZeroU32::new(256).unwrap())
+        .num_faces(NonZeroU32::new(12).unwrap())
         .build().map_err(|e|e.to_string())?;
     Ok(Mutex::new(task))
 }
