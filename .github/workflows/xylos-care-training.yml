@@ -1,0 +1,55 @@
+name: Xylos Care skin segmentation training
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/xylos-care-training.yml"
+      - "tools/train_xylos_care.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xylos-care-training
+  cancel-in-progress: false
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install CPU-only PyTorch
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Install training dependencies
+        run: |
+          pip install "roboflow>=1.1,<2" "ultralytics>=8.3,<9" "pillow>=10" "pyyaml>=6" "onnx>=1.16"
+
+      - name: Download Xylos Care v2, train segmentation model and export ONNX
+        env:
+          ROBOFLOW_API_KEY: ${{ secrets.ROBOFLOW_API_KEY }}
+          XYLOS_EPOCHS: "40"
+          XYLOS_IMGSZ: "640"
+          XYLOS_BATCH: "8"
+        run: python tools/train_xylos_care.py
+
+      - name: Upload research model and evaluation
+        uses: actions/upload-artifact@v4
+        with:
+          name: RetouchStudio-Xylos-Care-segmentation
+          path: runs/xylos-care/**
+          if-no-files-found: error
+          retention-days: 30
