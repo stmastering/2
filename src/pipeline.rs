@@ -72,17 +72,23 @@ impl Prepared {
         let faces = if scrfd.is_empty() {
             dense
         } else {
+            // Greedy one-to-one assignment: one MediaPipe mesh must not be
+            // reused for two nearby SCRFD boxes in a crowded group photo.
+            let mut unused: Vec<usize> = (0..dense.len()).collect();
             let mut refined = Vec::with_capacity(scrfd.len());
             for face in scrfd {
                 let g = crate::face::Geometry::of(&face);
-                let matched = dense.iter().filter(|d| {
-                    let dg = crate::face::Geometry::of(d);
-                    (g.eye_mid.0-dg.eye_mid.0).hypot(g.eye_mid.1-dg.eye_mid.1) < g.eye_dist.max(dg.eye_dist)*0.75
-                }).min_by(|a,b| {
-                    let da = crate::face::Geometry::of(a); let db = crate::face::Geometry::of(b);
-                    (g.eye_mid.0-da.eye_mid.0).hypot(g.eye_mid.1-da.eye_mid.1).total_cmp(&(g.eye_mid.0-db.eye_mid.0).hypot(g.eye_mid.1-db.eye_mid.1))
-                });
-                refined.push(matched.copied().unwrap_or(face));
+                let best = unused.iter().enumerate().filter_map(|(slot, &idx)| {
+                    let dg = crate::face::Geometry::of(&dense[idx]);
+                    let distance = (g.eye_mid.0-dg.eye_mid.0).hypot(g.eye_mid.1-dg.eye_mid.1);
+                    (distance < g.eye_dist.max(dg.eye_dist)*0.75).then_some((slot, idx, distance))
+                }).min_by(|a,b| a.2.total_cmp(&b.2));
+                if let Some((slot, idx, _)) = best {
+                    unused.swap_remove(slot);
+                    refined.push(dense[idx]);
+                } else {
+                    refined.push(face);
+                }
             }
             refined
         };

@@ -95,12 +95,9 @@ fn infer_view(img: &Img, offset_x: usize, offset_y: usize, full_width: usize) ->
 fn tile_starts(len: usize) -> Vec<usize> {
     if len <= TILE { return vec![0]; }
     let stride = TILE - TILE_OVERLAP;
-    let mut out = Vec::new();
-    let mut p = 0;
-    while p + TILE < len { out.push(p); p += stride; }
-    let last = len - TILE;
-    if out.last().copied() != Some(last) { out.push(last); }
-    out
+    let span = len - TILE;
+    let count = (span + stride - 1) / stride + 1;
+    (0..count).map(|i| i * span / (count - 1)).collect()
 }
 fn crop_img(img: &Img, x0: usize, y0: usize, w: usize, h: usize) -> Img {
     let mut d = Vec::with_capacity(w*h*3);
@@ -127,6 +124,22 @@ fn infer(img: &Img) -> Result<Vec<Face>, String> {
         if selected.iter().all(|s|iou(c.bounds,s.bounds)<0.40) { selected.push(c); }
     }
     Ok(selected.into_iter().map(|c|c.face).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn tiles_cover_image_with_overlap_and_even_spacing() {
+        assert_eq!(tile_starts(640), vec![0]);
+        assert_eq!(tile_starts(1024), vec![0]);
+        assert_eq!(tile_starts(1800), vec![0, 776]);
+        assert_eq!(tile_starts(2000), vec![0, 488, 976]);
+        let starts = tile_starts(6400);
+        assert_eq!(starts.first(), Some(&0));
+        assert_eq!(starts.last(), Some(&(6400-TILE)));
+        assert!(starts.windows(2).all(|p| p[1]-p[0] <= TILE-TILE_OVERLAP));
+    }
 }
 
 /// Return the initialization error, if SCRFD was attempted and failed.
