@@ -1,0 +1,100 @@
+//! SCRFD-2.5G face detector (InsightFace pretrained weights; non-commercial research use).
+//! The model is loaded from the packaged models directory so the binary stays small.
+use crate::{face::{Face, Geometry}, img::Img};
+use ort::{session::Session, value::Tensor};
+use std::sync::{Mutex, OnceLock};
+
+const SIDE: usize = 640;
+static SESSION: OnceLock<Result<Mutex<Session>, String>> = OnceLock::new();
+
+fn model_path() -> Result<std::path::PathBuf, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let path = exe.parent().ok_or("executable has no parent directory")?.join("models").join("scrfd_2.5g.onnx");
+    if !path.is_file() { return Err(format!("SCRFD model not found: {}", path.display())); }
+    Ok(path)
+}
+
+fn init() -> Result<Mutex<Session>, String> {
+    crate::yunet::init_runtime()?;
+    let path = model_path()?;
+    let session = Session::builder().map_err(|e| e.to_string())?
+        .with_intra_threads(2).map_err(|e| e.to_string())?
+        .commit_from_file(path).map_err(|e| e.to_string())?;
+    Ok(Mutex::new(session))
+}
+
+#[derive(Clone, Copy)]
+struct Candidate { bounds: [f32; 4], face: Face }
+
+fn iou(a: [f32; 4], b: [f32; 4]) -> f32 {
+    let common = (a[2].min(b[2])-a[0].max(b[0])).max(0.0) * (a[3].min(b[3])-a[1].max(b[1])).max(0.0);
+    if common <= 0.0 { return 0.0; }
+    common / (((a[2]-a[0])*(a[3]-a[1]) + (b[2]-b[0])*(b[3]-b[1]) - common).max(1.0))
+}
+
+fn output<'a>(outputs: &'a ort::session::SessionOutputs<'_>, names: &[String]) -> Result<&'a [f32], String> {
+    for name in names {
+        if let Some(value) = outputs.get(name.as_str()) {
+            return value.try_extract_tensor::<f32>().map(|(_, data)| data).map_err(|e| e.to_string());
+        }
+    }
+    Err(format!("SCRFD output missing; tried {}", names.join(", ")))
+}
+
+fn infer(img: &Img) -> Result<Vec<Face>, String> {
+    let scale = SIDE as f32 / img.w.max(img.h) as f32;
+    let (rw, rh) = (((img.w as f32*scale).round() as usize).clamp(1,SIDE), ((img.h as f32*scale).round() as usize).clamp(1,SIDE));
+    let (sx, sy) = (img.w as f32/rw as f32, img.h as f32/rh as f32);
+    let resized = image::imageops::resize(&img.to_rgb8(), rw as u32, rh as u32, image::imageops::FilterType::Triangle);
+    let mut input = vec![0.0f32; 3*SIDE*SIDE];
+    for (x,y,p) in resized.enumerate_pixels() {
+        let i=y as usize*SIDE+x as usize;
+        for c in 0..3 { input[c*SIDE*SIDE+i]=(p[c] as f32-127.5)/128.0; }
+    }
+    let mut session=SESSION.get_or_init(init).as_ref().map_err(Clone::clone)?.lock().map_err(|e|e.to_string())?;
+    let tensor=Tensor::from_array(([1,3,SIDE,SIDE],input)).map_err(|e|e.to_string())?;
+    let outputs=session.run(ort::inputs![tensor]).map_err(|e|e.to_string())?;
+    let mut candidates=Vec::new();
+    for stride in [8usize,16,32] {
+        let suffix=stride.to_string();
+        let scores=output(&outputs,&[format!("score_{suffix}"),format!("scores_{suffix}")])?;
+        let boxes=output(&outputs,&[format!("bbox_{suffix}"),format!("bboxes_{suffix}")])?;
+        let points=output(&outputs,&[format!("kps_{suffix}"),format!("landmarks_{suffix}")])?;
+        let cells=(SIDE/stride)*(SIDE/stride);
+        let anchors=cells*2;
+        if scores.len()!=anchors || boxes.len()!=anchors*4 || points.len()!=anchors*10 {
+            return Err(format!("SCRFD stride {stride} shape mismatch: score {}, bbox {}, kps {}",scores.len(),boxes.len(),points.len()));
+        }
+        for a in 0..anchors {
+            let score=scores[a].clamp(0.0,1.0);
+            if !score.is_finite() || score<0.72 { continue; }
+            let cell=a/2;
+            let (gx,gy)=((cell%(SIDE/stride)) as f32,(cell/(SIDE/stride)) as f32);
+            let (cx,cy)=(gx*stride as f32,gy*stride as f32);
+            let b=&boxes[a*4..a*4+4];
+            let bounds=[(cx-b[0]*stride as f32)*sx,(cy-b[1]*stride as f32)*sy,
+                (cx+b[2]*stride as f32)*sx,(cy+b[3]*stride as f32)*sy];
+            if bounds.iter().any(|v|!v.is_finite()) || bounds[2]-bounds[0]<8.0 || bounds[3]-bounds[1]<8.0 {continue;}
+            let mut lm=[[0.0f32;2];5];
+            for k in 0..5 {
+                lm[k]=[(cx+points[a*10+k*2]*stride as f32)*sx,(cy+points[a*10+k*2+1]*stride as f32)*sy];
+            }
+            if lm.iter().flatten().any(|v|!v.is_finite()) {continue;}
+            let g=Geometry::of_points(&lm);
+            if g.eye_dist<7.0 || g.eye_to_mouth<7.0 || g.eye_dist>2.5*g.eye_to_mouth || g.eye_to_mouth>2.8*g.eye_dist {continue;}
+            candidates.push(Candidate{bounds,face:Face::from_landmarks(lm,score,img.w)});
+        }
+    }
+    candidates.sort_by(|a,b|b.face.score.total_cmp(&a.face.score));
+    let mut selected:Vec<Candidate>=Vec::new();
+    for c in candidates {
+        if selected.iter().all(|s|iou(c.bounds,s.bounds)<0.40) {
+            selected.push(c);
+            if selected.len()==12 {break;}
+        }
+    }
+    Ok(selected.into_iter().map(|c|c.face).collect())
+}
+
+/// Detect faces with SCRFD; an error or missing model is reported to the caller.
+pub fn detect(img:&Img)->Result<Vec<Face>,String>{infer(img)}
