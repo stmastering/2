@@ -29,6 +29,10 @@ try {
     cargo test --locked --no-default-features --lib --target $Target
     if ($LASTEXITCODE -ne 0) { throw "Rust library tests failed ($LASTEXITCODE)" }
 
+    # Run the GUI's headless interaction tests too (thumbnail close, selection, top bar).
+    cargo test --locked --no-default-features --features gui --bin retouch --target $Target
+    if ($LASTEXITCODE -ne 0) { throw "GUI interaction tests failed ($LASTEXITCODE)" }
+
     cargo build --locked --release --target $Target --bin retouch --bin retouch-cli
     if ($LASTEXITCODE -ne 0) { throw "Release build failed ($LASTEXITCODE)" }
 
