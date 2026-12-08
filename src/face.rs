@@ -31,12 +31,15 @@ pub struct Face {
     pub angle: f32,
     /// 5 точек в пикселях: правый глаз, левый глаз, нос, правый угол рта, левый угол рта
     pub landmarks: [[f32; 2]; 5],
+    /// Dense face oval from MediaPipe; zero-filled when unavailable.
+    pub contour: [[f32; 2]; 36],
+    pub contour_len: u8,
     pub score: f32,
 }
 
 impl Face {
     pub fn empty() -> Face {
-        Face { cx: 0.5, cy: 0.4, fw: 0.3, fh: 0.4, angle: 0.0, landmarks: [[0.0; 2]; 5], score: 0.0 }
+        Face { cx: 0.5, cy: 0.4, fw: 0.3, fh: 0.4, angle: 0.0, landmarks: [[0.0; 2]; 5], contour: [[0.0; 2]; 36], contour_len: 0, score: 0.0 }
     }
 
     /// Есть ли достоверные точки (без них зоны исключения строить нельзя).
@@ -58,6 +61,8 @@ impl Face {
             fh: fh / w as f32,
             angle: g.angle_deg(),
             landmarks: lm,
+            contour: [[0.0; 2]; 36],
+            contour_len: 0,
             score,
         }
     }
@@ -194,11 +199,32 @@ pub fn exclusion_mask_for_image(w: usize, h: usize, face: &Face, img: &crate::im
 /// Область лица: эллипс по точкам, из него вырезаны глаза, брови и рот.
 pub fn face_region_mask(w: usize, h: usize, face: &Face) -> Plane {
     let mut m = vec![0f32; w * h];
-    if !face.has_landmarks() {
-        return m;
-    }
+    if !face.has_landmarks() { return m; }
     let g = Geometry::of(face);
     let ang = g.angle_deg();
+    if face.contour_len >= 3 {
+        let points = &face.contour[..face.contour_len as usize];
+        let min_x = points.iter().map(|p| p[0]).fold(f32::INFINITY, f32::min).floor().max(0.0) as usize;
+        let max_x = points.iter().map(|p| p[0]).fold(f32::NEG_INFINITY, f32::max).ceil().min((w.saturating_sub(1)) as f32) as usize;
+        let min_y = points.iter().map(|p| p[1]).fold(f32::INFINITY, f32::min).floor().max(0.0) as usize;
+        let max_y = points.iter().map(|p| p[1]).fold(f32::NEG_INFINITY, f32::max).ceil().min((h.saturating_sub(1)) as f32) as usize;
+        for y in min_y..=max_y { for x in min_x..=max_x {
+            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+            let mut inside = false;
+            let mut j = points.len() - 1;
+            for i in 0..points.len() {
+                let a = points[i]; let b = points[j];
+                if ((a[1] > py) != (b[1] > py)) && px < (b[0]-a[0])*(py-a[1])/(b[1]-a[1])+a[0] { inside = !inside; }
+                j = i;
+            }
+            if inside { m[y*w+x] = 1.0; }
+        }}
+        let margin = ((g.eye_dist * EDGE_MARGIN).round() as i32).max(2);
+        let mut eroded = erode(&m,w,h,margin);
+        let excl = exclusion_mask(w,h,face);
+        eroded.par_iter_mut().zip(excl.par_iter()).for_each(|(o,e)| *o *= 1.0-*e);
+        return eroded;
+    }
     let centre = (g.eye_mid.0 + g.axis.0 * g.eye_to_mouth * FACE_CENTRE, g.eye_mid.1 + g.axis.1 * g.eye_to_mouth * FACE_CENTRE);
     let semi_major = (g.eye_to_mouth * 1.55).max(g.eye_dist);
     let semi_minor = (g.eye_dist * FACE_SIDE).max(g.eye_to_mouth * 0.85);
@@ -325,7 +351,7 @@ pub fn detect(skin: &[f32], w: usize, h: usize) -> Face {
     }
     let cx = if cnt > 0.0 { sum / cnt } else { w as f32 / 2.0 };
     let cy = top as f32 + fh_px / 2.0;
-    Face { cx: cx / wf, cy: cy / wf, fw: fw_px / wf, fh: fh_px / wf, angle: 0.0, landmarks: [[0.0; 2]; 5], score: 0.0 }
+    Face { cx: cx / wf, cy: cy / wf, fw: fw_px / wf, fh: fh_px / wf, angle: 0.0, landmarks: [[0.0; 2]; 5], contour: [[0.0; 2]; 36], contour_len: 0, score: 0.0 }
 }
 
 #[cfg(test)]
