@@ -1,7 +1,7 @@
 //! Dense 478-point face landmarks from MediaPipe Face Landmarker.
 use crate::{face::Face,img::Img};
 use mediapipe::{Confidence,FaceLandmarker,Image,ModelSource,Size};
-use std::sync::{Mutex,OnceLock};
+use std::{num::NonZeroU32, sync::{Mutex,OnceLock}};
 
 static TASK:OnceLock<Result<Mutex<FaceLandmarker>,String>>=OnceLock::new();
 
@@ -20,6 +20,7 @@ fn init()->Result<Mutex<FaceLandmarker>,String>{
     let task=FaceLandmarker::builder(ModelSource::path(path))
         .min_face_detection_confidence(Confidence::new(0.55).map_err(|e|e.to_string())?)
         .min_face_presence_confidence(Confidence::new(0.55).map_err(|e|e.to_string())?)
+        .num_faces(NonZeroU32::new(100).unwrap())
         .build().map_err(|e|e.to_string())?;
     Ok(Mutex::new(task))
 }
