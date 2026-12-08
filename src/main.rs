@@ -767,6 +767,8 @@ mod tests {
             last_change: None,
             orig: None,
             res: None,
+            mask_tex: None,
+            show_mask: false,
             size: (0, 0),
             full_size: (0, 0),
             status: "Нет выбранного файла".into(),
