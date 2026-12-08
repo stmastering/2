@@ -97,7 +97,7 @@ try {
         }
 
         # Official MediaPipe Tasks C API wheel, pinned by SHA-256. Only its Windows x64 DLL is packaged.
-        $MpWheel = Join-Path $Work "mediapipe-0.10.35-win_amd64.whl"
+        $MpWheel = Join-Path $Work "mediapipe-0.10.35-win_amd64.zip"
         $MpWheelUrl = "https://files.pythonhosted.org/packages/5b/f6/763477e9aeed98accc984ed6ee3f11a21a0c5fd1d1c6586b8d07067748ff/mediapipe-0.10.35-py3-none-win_amd64.whl"
         Invoke-WebRequest -Uri $MpWheelUrl -OutFile $MpWheel
         $MpWheelHash = (Get-FileHash -LiteralPath $MpWheel -Algorithm SHA256).Hash.ToLowerInvariant()
