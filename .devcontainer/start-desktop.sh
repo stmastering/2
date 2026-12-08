@@ -14,7 +14,7 @@ if ! pgrep -x xfce4-session >/dev/null 2>&1; then
   xfce4-session >/tmp/retouch-xfce.log 2>&1 &
 fi
 if ! pgrep -x x11vnc >/dev/null 2>&1; then
-  x11vnc -display :1 -forever -shared -nopw -rfbport 5900 >/tmp/retouch-x11vnc.log 2>&1 &
+  x11vnc -display :1 -forever -shared -localhost -nopw -rfbport 5900 >/tmp/retouch-x11vnc.log 2>&1 &
 fi
 if ! pgrep -f "websockify.*6080" >/dev/null 2>&1; then
   websockify --web=/usr/share/novnc 6080 localhost:5900 >/tmp/retouch-novnc.log 2>&1 &
