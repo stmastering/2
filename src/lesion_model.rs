@@ -1,7 +1,5 @@
-//! Learned multi-scale lesion scorer. The 0.6.1 prior was recalibrated on 17
-//! local before/after pairs, with five other photographs held out. Pair-derived
-//! labels describe local edits, not clinical acne classes.
-//! Feature layout: 9 DoG (sigma in SIG x channel R,G,B; DoG = blur(s)-blur(3s)), then blur(Y,15), blur(R-G,15), then max(d,0) x9, max(-d,0) x9.
+//! Calibrated lesion scorer trained on paired manual retouch edits; proxy labels are local edits, not clinical acne classes.
+//! Feature layout: 9 DoG, 2 context, 18 ReLU parts.
 pub const SIG: [f32; 3] = [1.2, 2.5, 5.0];
-pub const W: [f32; 29] = [19.815072, -10.624529, -7.483677, -22.777078, 16.753209, -3.615027, 37.112112, -42.546621, -9.926037, 2.409129, 5.492748, 15.054326, 7.722831, 5.078000, -56.699655, 50.615722, 57.972259, -48.390682, 22.005572, 17.985959, -27.682040, 32.318413, 27.765179, 6.951986, -3.073707, 43.257766, -101.682897, 109.223964, 5.210831];
-pub const BIAS: f32 = -4.352961;
+pub const W: [f32; 29] = [23.57218411, -6.61041722, -28.47102927, -40.54179449, 52.30688189, 4.75281805, 44.57571855, -78.23275232, 5.68196349, 1.44405183, 5.67906878, 37.11606096, -1.46805774, -41.02212871, -61.55249257, 66.15288726, 68.52853925, -27.24420169, -32.63930320, 69.49454558, -20.28971482, 18.78848893, 40.18187027, 40.22667816, -63.20979173, 33.03381113, -103.46121308, 149.79017053, 0.71863774];
+pub const BIAS: f32 = -4.00851215;
