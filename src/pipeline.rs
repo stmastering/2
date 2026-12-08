@@ -53,7 +53,7 @@ pub struct Prepared {
 
 impl Prepared {
     pub fn new(img: Img) -> Prepared {
-        Self::with_protection(img, false)
+        Self::with_protection(img, true)
     }
 
     pub fn with_protection(img: Img, protect: bool) -> Prepared {
