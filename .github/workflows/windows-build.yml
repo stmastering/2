@@ -49,7 +49,7 @@ jobs:
       - name: Upload Windows package
         uses: actions/upload-artifact@v4
         with:
-          name: RetouchStudio-0.7.0-windows-x64
+          name: RetouchStudio-0.8.0-windows-x64
           path: dist/RetouchStudio-*-windows-x64.zip
           if-no-files-found: error
           retention-days: 14
