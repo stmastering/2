@@ -80,6 +80,48 @@ try {
                 throw "SHA-256 mismatch for $($Model.Name): $ActualHash"
             }
         }
+        # Face detectors: SCRFD (InsightFace non-commercial research weights) + MediaPipe Face Landmarker.
+        $FaceModelDir = Join-Path $Stage "models"
+        $ScrfdPath = Join-Path $FaceModelDir "scrfd_2.5g.onnx"
+        Invoke-WebRequest -Uri "https://huggingface.co/WePrompt/buffalo_m/resolve/main/det_2.5g.onnx" -OutFile $ScrfdPath
+        $ScrfdHash = (Get-FileHash -LiteralPath $ScrfdPath -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($ScrfdHash -ne "041f73f47371333d1d17a6fee6c8ab4e6aecabefe398ff32cca4e2d5eaee0af9") {
+            throw "SHA-256 mismatch for SCRFD model: $ScrfdHash"
+        }
+
+        $LandmarkerPath = Join-Path $FaceModelDir "face_landmarker.task"
+        Invoke-WebRequest -Uri "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task" -OutFile $LandmarkerPath
+        $LandmarkerHash = (Get-FileHash -LiteralPath $LandmarkerPath -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($LandmarkerHash -ne "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff") {
+            throw "SHA-256 mismatch for MediaPipe Face Landmarker: $LandmarkerHash"
+        }
+
+        # Official MediaPipe Tasks C API wheel, pinned by SHA-256. Only its Windows x64 DLL is packaged.
+        $MpWheel = Join-Path $Work "mediapipe-0.10.35-win_amd64.whl"
+        $MpWheelUrl = "https://files.pythonhosted.org/packages/5b/f6/763477e9aeed98accc984ed6ee3f11a21a0c5fd1d1c6586b8d07067748ff/mediapipe-0.10.35-py3-none-win_amd64.whl"
+        Invoke-WebRequest -Uri $MpWheelUrl -OutFile $MpWheel
+        $MpWheelHash = (Get-FileHash -LiteralPath $MpWheel -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($MpWheelHash -ne "b08f001cf3c3cd0d88d9ed68f3368dc8a4913f568281a93117f083115aa672ba") {
+            throw "SHA-256 mismatch for MediaPipe runtime wheel: $MpWheelHash"
+        }
+        $MpExtract = Join-Path $Work "mediapipe"
+        New-Item -ItemType Directory -Force -Path $MpExtract | Out-Null
+        Expand-Archive -LiteralPath $MpWheel -DestinationPath $MpExtract -Force
+        $MpDll = Get-ChildItem -LiteralPath $MpExtract -Recurse -Filter "libmediapipe.dll" | Select-Object -First 1
+        if ($null -eq $MpDll) { throw "MediaPipe wheel does not contain libmediapipe.dll" }
+        Copy-Item $MpDll.FullName (Join-Path $Stage "libmediapipe.dll")
+
+        @(
+            "SCRFD 2.5G face detector: InsightFace pretrained weights.",
+            "License scope: non-commercial research only; not approved for commercial distribution.",
+            "Source: https://github.com/deepinsight/insightface/tree/master/model_zoo",
+            "SHA-256: $ScrfdHash",
+            "MediaPipe Face Landmarker: Google model, Apache-2.0.",
+            "Source: https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+            "SHA-256: $LandmarkerHash",
+            "MediaPipe Tasks C API runtime: official mediapipe 0.10.35 Windows x64 wheel; SHA-256 verified."
+        ) | Set-Content -LiteralPath (Join-Path $FaceModelDir "FACE-MODELS-LICENSE.txt") -Encoding utf8
+
         @(
             "Glowlytics Skin Analysis Models — bundled for Retouch Studio 0.8",
             "Source: https://huggingface.co/mufasabrownie/glowlytics-skin-models",
