@@ -5,6 +5,9 @@ use ort::{session::Session, value::Tensor};
 use std::sync::{Mutex, OnceLock};
 
 const SIDE: usize = 640;
+const TILE: usize = 1024;
+const TILE_OVERLAP: usize = 256;
+const SCORE_THRESHOLD: f32 = 0.55;
 static SESSION: OnceLock<Result<Mutex<Session>, String>> = OnceLock::new();
 
 fn model_path() -> Result<std::path::PathBuf, String> {
@@ -41,7 +44,7 @@ fn output<'a>(outputs: &'a ort::session::SessionOutputs<'_>, names: &[String]) -
     Err(format!("SCRFD output missing; tried {}", names.join(", ")))
 }
 
-fn infer(img: &Img) -> Result<Vec<Face>, String> {
+fn infer_view(img: &Img, offset_x: usize, offset_y: usize, full_width: usize) -> Result<Vec<Candidate>, String> {
     let scale = SIDE as f32 / img.w.max(img.h) as f32;
     let (rw, rh) = (((img.w as f32*scale).round() as usize).clamp(1,SIDE), ((img.h as f32*scale).round() as usize).clamp(1,SIDE));
     let (sx, sy) = (img.w as f32/rw as f32, img.h as f32/rh as f32);
@@ -67,31 +70,61 @@ fn infer(img: &Img) -> Result<Vec<Face>, String> {
         }
         for a in 0..anchors {
             let score=scores[a].clamp(0.0,1.0);
-            if !score.is_finite() || score<0.72 { continue; }
+            if !score.is_finite() || score<SCORE_THRESHOLD { continue; }
             let cell=a/2;
             let (gx,gy)=((cell%(SIDE/stride)) as f32,(cell/(SIDE/stride)) as f32);
             let (cx,cy)=(gx*stride as f32,gy*stride as f32);
             let b=&boxes[a*4..a*4+4];
-            let bounds=[(cx-b[0]*stride as f32)*sx,(cy-b[1]*stride as f32)*sy,
-                (cx+b[2]*stride as f32)*sx,(cy+b[3]*stride as f32)*sy];
+            let bounds=[(cx-b[0]*stride as f32)*sx+offset_x as f32,(cy-b[1]*stride as f32)*sy+offset_y as f32,
+                (cx+b[2]*stride as f32)*sx+offset_x as f32,(cy+b[3]*stride as f32)*sy+offset_y as f32];
             if bounds.iter().any(|v|!v.is_finite()) || bounds[2]-bounds[0]<8.0 || bounds[3]-bounds[1]<8.0 {continue;}
             let mut lm=[[0.0f32;2];5];
             for k in 0..5 {
-                lm[k]=[(cx+points[a*10+k*2]*stride as f32)*sx,(cy+points[a*10+k*2+1]*stride as f32)*sy];
+                lm[k]=[(cx+points[a*10+k*2]*stride as f32)*sx+offset_x as f32,(cy+points[a*10+k*2+1]*stride as f32)*sy+offset_y as f32];
             }
             if lm.iter().flatten().any(|v|!v.is_finite()) {continue;}
             let g=Geometry::of_points(&lm);
             if g.eye_dist<7.0 || g.eye_to_mouth<7.0 || g.eye_dist>2.5*g.eye_to_mouth || g.eye_to_mouth>2.8*g.eye_dist {continue;}
-            candidates.push(Candidate{bounds,face:Face::from_landmarks(lm,score,img.w)});
+            candidates.push(Candidate{bounds,face:Face::from_landmarks(lm,score,full_width)});
+        }
+    }
+    Ok(candidates)
+}
+
+
+fn tile_starts(len: usize) -> Vec<usize> {
+    if len <= TILE { return vec![0]; }
+    let stride = TILE - TILE_OVERLAP;
+    let mut out = Vec::new();
+    let mut p = 0;
+    while p + TILE < len { out.push(p); p += stride; }
+    let last = len - TILE;
+    if out.last().copied() != Some(last) { out.push(last); }
+    out
+}
+fn crop_img(img: &Img, x0: usize, y0: usize, w: usize, h: usize) -> Img {
+    let mut d = Vec::with_capacity(w*h*3);
+    for y in y0..y0+h {
+        let start = (y*img.w+x0)*3;
+        d.extend_from_slice(&img.d[start..start+w*3]);
+    }
+    Img { w, h, d }
+}
+fn infer(img: &Img) -> Result<Vec<Face>, String> {
+    let mut candidates = infer_view(img, 0, 0, img.w)?;
+    if img.w > TILE || img.h > TILE {
+        for y in tile_starts(img.h) {
+            for x in tile_starts(img.w) {
+                let tw = (img.w-x).min(TILE);
+                let th = (img.h-y).min(TILE);
+                candidates.extend(infer_view(&crop_img(img,x,y,tw,th),x,y,img.w)?);
+            }
         }
     }
     candidates.sort_by(|a,b|b.face.score.total_cmp(&a.face.score));
-    let mut selected:Vec<Candidate>=Vec::new();
+    let mut selected: Vec<Candidate> = Vec::new();
     for c in candidates {
-        if selected.iter().all(|s|iou(c.bounds,s.bounds)<0.40) {
-            selected.push(c);
-            if selected.len()==12 {break;}
-        }
+        if selected.iter().all(|s|iou(c.bounds,s.bounds)<0.40) { selected.push(c); }
     }
     Ok(selected.into_iter().map(|c|c.face).collect())
 }
