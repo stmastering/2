@@ -8,6 +8,8 @@ use rayon::prelude::*;
 pub struct HealResult {
     pub img: Img,
     pub count: usize,
+    /// Soft alpha mask used by the actual Heal correction.
+    pub mask: Vec<f32>,
 }
 
 struct Comp {
@@ -111,16 +113,18 @@ pub fn heal(
     let passes = pass_count();
     let mut cur = img.clone();
     let mut count = 0usize;
+    let mut mask = vec![0.0f32; img.w * img.h];
     for p in 0..passes {
         let sub = ctl.scoped(p as f32 / passes as f32, 0.85 / passes as f32);
         let r = heal_pass(&cur, skin, raw, clean, exclusion, scale, strength, extra, &sub)?;
         count += r.count;
+        for (dst, src) in mask.iter_mut().zip(r.mask.iter()) { *dst = dst.max(*src); }
         cur = r.img;
     }
     // A separate low-amplitude Lab correction reduces residual local redness
     // even when no discrete lesion component passes the spot detector.
     cur = crate::redness::reduce(&cur, skin, exclusion, scale, strength, &ctl.scoped(0.85,0.15))?;
-    Ok(HealResult { img: cur, count })
+    Ok(HealResult { img: cur, count, mask })
 }
 
 fn heal_pass(
@@ -138,7 +142,7 @@ fn heal_pass(
     let n = w * h;
     let envf = |k: &str, d: f32| std::env::var(k).ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(d);
     if strength <= 0.001 {
-        return Ok(HealResult { img: img.clone(), count: 0 });
+        return Ok(HealResult { img: img.clone(), count: 0, mask: vec![0.0; n] });
     }
     let base = base_mask(clean, skin);
     let y = img.luma();
@@ -369,7 +373,7 @@ fn heal_pass(
     }
     let count = comps.len();
     if count == 0 {
-        return Ok(HealResult { img: img.clone(), count: 0 });
+        return Ok(HealResult { img: img.clone(), count: 0, mask: vec![0.0; n] });
     }
 
     // Work in small patches; no full-frame dilation for every candidate.
@@ -453,7 +457,7 @@ fn heal_pass(
         repaired += 1;
     }
     ctl.set(1.0);
-    Ok(HealResult { img: out, count: repaired })
+    Ok(HealResult { img: out, count: repaired, mask: best })
 }
 
 // Weighted plane fit with an optional robust second iteration. The first-order
