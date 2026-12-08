@@ -27,6 +27,10 @@ fn init()->Result<Mutex<FaceLandmarker>,String>{
 // MediaPipe Face Mesh's canonical oval, ordered around the face.
 const OVAL:[usize;36]=[10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109];
 
+pub fn runtime_error() -> Option<String> {
+    TASK.get().and_then(|r| r.as_ref().err()).cloned()
+}
+
 pub fn detect(img:&Img)->Result<Vec<Face>,String>{
     
     let rgb=img.to_rgb8();

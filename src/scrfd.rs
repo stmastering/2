@@ -96,5 +96,10 @@ fn infer(img: &Img) -> Result<Vec<Face>, String> {
     Ok(selected.into_iter().map(|c|c.face).collect())
 }
 
+/// Return the initialization error, if SCRFD was attempted and failed.
+pub fn runtime_error() -> Option<String> {
+    SESSION.get().and_then(|r| r.as_ref().err()).cloned()
+}
+
 /// Detect faces with SCRFD; an error or missing model is reported to the caller.
 pub fn detect(img:&Img)->Result<Vec<Face>,String>{infer(img)}
