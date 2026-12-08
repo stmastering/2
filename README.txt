@@ -97,6 +97,10 @@ Retouch Studio 0.8 — локальная ретушь кожи для Windows 1
   Текущая схема: SCRFD 2.5G + MediaPipe Face Landmarker, с поддержкой
   групповых снимков и поиска небольших лиц на перекрывающихся фрагментах.
 
+Разработка в браузере (GitHub Codespaces)
+  Для совместной работы без сборки Windows EXE на каждом изменении см. CODESPACES_RU.md.
+  Codespaces запускает Linux GUI в браузере; Windows ZIP собирается вручную на контрольных этапах.
+
 Сборка из исходников
   Windows (Rust stable и GNU linker из MinGW-w64 в PATH) или Linux + MinGW-w64:
     rustup target add x86_64-pc-windows-gnu
