@@ -676,7 +676,7 @@ fn run_window(renderer: eframe::Renderer, started: &std::cell::Cell<bool>) -> ef
             .with_min_inner_size([980.0, 620.0])
             .with_drag_and_drop(true)
             .with_transparent(false)
-            .with_title(format!("Retouch Studio 0.7.0 — {backend}")),
+            .with_title(format!("Retouch Studio 0.8.0 — {backend}")),
         renderer,
         run_and_return: true,
         vsync: true,
