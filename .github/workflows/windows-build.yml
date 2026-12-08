@@ -1,21 +1,11 @@
-name: Windows x64 release
+name: Windows x64 checkpoint build
 
 on:
+  # Windows packaging is intentionally a manual checkpoint, not a per-commit job.
   workflow_dispatch:
   push:
-    branches:
-      - main
-      - "feature/**"
-    paths:
-      - ".github/workflows/windows-build.yml"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "src/**"
-      - "models/**"
-      - "tools/build_windows.ps1"
-      - "tools/RetouchStudio-OpenGL.cmd"
-      - "README.txt"
-      - "AUDIT_RU.md"
+    tags:
+      - "retouch-v*"
 
 permissions:
   contents: read
@@ -45,7 +35,7 @@ jobs:
 
       - name: Build, test and package
         shell: pwsh
-        run: .\tools\build_windows.ps1 -OutputDirectory dist
+        run: .\\tools\\build_windows.ps1 -OutputDirectory dist
 
       - name: Upload Windows package
         uses: actions/upload-artifact@v4
