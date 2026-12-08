@@ -133,7 +133,7 @@ mod tests {
     fn tiles_cover_image_with_overlap_and_even_spacing() {
         assert_eq!(tile_starts(640), vec![0]);
         assert_eq!(tile_starts(1024), vec![0]);
-        assert_eq!(tile_starts(1800), vec![0, 776]);
+        assert_eq!(tile_starts(1800), vec![0, 388, 776]);
         assert_eq!(tile_starts(2000), vec![0, 488, 976]);
         let starts = tile_starts(6400);
         assert_eq!(starts.first(), Some(&0));
