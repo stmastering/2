@@ -15,6 +15,8 @@ mod semantic;
 pub mod skin;
 pub mod volumes;
 pub mod yunet;
+pub mod scrfd;
+pub mod mediapipe_face;
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
