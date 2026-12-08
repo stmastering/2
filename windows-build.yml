@@ -1,0 +1,55 @@
+name: Windows x64 release
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/windows-build.yml"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "src/**"
+      - "models/**"
+      - "tools/build_windows.ps1"
+      - "tools/RetouchStudio-OpenGL.cmd"
+      - "README.txt"
+      - "AUDIT_RU.md"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-x64-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Configure MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Build, test and package
+        shell: pwsh
+        run: .\tools\build_windows.ps1 -OutputDirectory dist
+
+      - name: Upload Windows package
+        uses: actions/upload-artifact@v4
+        with:
+          name: RetouchStudio-0.7.0-windows-x64
+          path: dist/RetouchStudio-*-windows-x64.zip
+          if-no-files-found: error
+          retention-days: 14
