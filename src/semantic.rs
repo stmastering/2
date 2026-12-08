@@ -47,10 +47,11 @@ fn sample(x: f32, y: f32, w: usize, h: usize, at: impl Fn(usize) -> f32) -> f32 
 
 fn keep(logits: &[f32]) -> f32 {
     // Order: background, hair, body-skin, face-skin, clothes, others.
-    // These are logits, not probabilities. Only veto well-separated target
-    // classes; do not treat ambiguous `others` or body-skin as proof.
-    let protected = logits[0].max(logits[1]).max(logits[4]);
-    let competing = logits[2].max(logits[3]).max(logits[5]);
+    // This is a face-retouch mask: body-skin (ears, neck, hands) is protected
+    // just like hair/background/clothes. Only face-skin is an allowed class;
+    // ambiguous `others` remain non-veto so uncertain face pixels are not cut.
+    let protected = logits[0].max(logits[1]).max(logits[2]).max(logits[4]);
+    let competing = logits[3].max(logits[5]);
     1.0 - smoothstep(1.15, 2.80, protected - competing)
 }
 
@@ -101,8 +102,9 @@ mod tests {
         assert_eq!(keep(&[0., 4., 0., 0., 0., 0.]), 0.);
         assert_eq!(keep(&[4., 0., 0., 0., 0., 0.]), 0.);
         assert_eq!(keep(&[0., 0., 0., 0., 4., 0.]), 0.);
+        assert_eq!(keep(&[0., 0., 4., 0., 0., 0.]), 0., "body skin / ears are protected");
         assert_eq!(keep(&[0., 4., 0., 3., 0., 0.]), 1.);
-        assert_eq!(keep(&[0., 2., 3., 0., 0., 0.]), 1.);
+        assert_eq!(keep(&[0., 0., 0., 4., 0., 0.]), 1., "face skin remains eligible");
         assert_eq!(keep(&[0., 0., 0., 0., 0., 4.]), 1.);
         assert!((0.0..1.0).contains(&keep(&[0., 2., 0., 0., 0., 0.])));
     }
