@@ -584,13 +584,10 @@ impl App {
                         let corner = egui::Rect::from_min_size(rect.right_top() + egui::vec2(-26.0, 4.0), egui::vec2(22.0, 22.0));
                         #[cfg(test)]
                         close_rects.push((i, corner));
-                        let close = ui.interact(corner, ui.id().with(("remove", &it.path)), egui::Sense::click());
-                        let col = if close.hovered() && !self.writing { BTN_ACCENT } else { BG.gamma_multiply(0.88) };
-                        p.rect_filled(corner, 5.0, col);
-                        let c = corner.center();
-                        let stroke = egui::Stroke::new(1.5_f32, if self.writing { MUTED } else { Color32::WHITE });
-                        p.line_segment([c + egui::vec2(-3.0, -3.0), c + egui::vec2(3.0, 3.0)], stroke);
-                        p.line_segment([c + egui::vec2(3.0, -3.0), c + egui::vec2(-3.0, 3.0)], stroke);
+                        let col = if !self.writing { BTN_ACCENT } else { BTN };
+                        let close = ui.put(corner, egui::Button::new(RichText::new("×").size(17.0).strong())
+                            .fill(col)
+                            .stroke(egui::Stroke::new(1.0, Color32::from_rgb(70, 76, 86))));
                         let over_close = close.contains_pointer();
                         if close.on_hover_text(if self.writing { "Недоступно во время сохранения" } else { "Убрать из очереди (файл останется на диске)" }).clicked() && !self.writing {
                             remove = Some(i);
@@ -679,7 +676,7 @@ fn run_window(renderer: eframe::Renderer, started: &std::cell::Cell<bool>) -> ef
             .with_min_inner_size([980.0, 620.0])
             .with_drag_and_drop(true)
             .with_transparent(false)
-            .with_title(format!("Retouch Studio 0.6.2 Preview — {backend}")),
+            .with_title(format!("Retouch Studio 0.7.0 — {backend}")),
         renderer,
         run_and_return: true,
         vsync: true,
@@ -698,14 +695,10 @@ fn run_window(renderer: eframe::Renderer, started: &std::cell::Cell<bool>) -> ef
 }
 
 fn main() -> eframe::Result<()> {
+    // OpenGL is the stable default on Windows as well: some systems initialize
+    // D3D12 successfully but fail later during presentation. The OpenGL launcher
+    // and the regular EXE therefore use the same tested renderer.
     let started = std::cell::Cell::new(false);
-    let force_gl = std::env::var("RETOUCH_OPENGL").as_deref() == Ok("1");
-    if cfg!(target_os = "windows") && !force_gl {
-        let result = run_window(eframe::Renderer::Wgpu, &started);
-        // Fall back only during renderer initialization. Never restart over an open session.
-        if result.is_ok() || started.get() { return result; }
-        if let Err(error) = result { eprintln!("Direct3D 12: {error}; trying OpenGL"); }
-    }
     run_window(eframe::Renderer::Glow, &started)
 }
 
