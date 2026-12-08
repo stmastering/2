@@ -90,6 +90,9 @@ impl Prepared {
                     refined.push(face);
                 }
             }
+            // Keep MediaPipe-only detections too: SCRFD and the landmarker
+            // complement one another on small, occluded, or profile faces.
+            for idx in unused { refined.push(dense[idx]); }
             refined
         };
         // 3. маски: кожа внутри лица + «настоящая кожа» по цветовому гейту
