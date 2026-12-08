@@ -24,7 +24,6 @@ Codespaces поднимает Linux-контейнер с Rust, зависимо
 - Быстрые проверки локально:
 
   ```bash
-  cargo fmt --all -- --check
   cargo test --locked --no-default-features --lib
   cargo test --locked --no-default-features --features gui --bin retouch
   ```
