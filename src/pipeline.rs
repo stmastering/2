@@ -187,6 +187,9 @@ pub fn run(p: &Prepared, par: &Params, cache: &mut Cache, ctl: &Ctl) -> Result<O
             continue;
         }
         key = hash(key, *tag, st.s, if *tag == 3 { Some(&par.face) } else { None });
+        if *tag == 3 {
+            for face in p.faces.iter() { key = hash(key, 0, 0.0, Some(face)); }
+        }
         if *tag == 1 {
             key = hash(key, 9, if par.acne { 1.0 } else { 0.0 }, None);
         }
@@ -233,8 +236,9 @@ pub fn run(p: &Prepared, par: &Params, cache: &mut Cache, ctl: &Ctl) -> Result<O
                 cur = Arc::new(r.img);
             }
             _ => {
-                let f = p.face();
-                cur = Arc::new(volumes::volumes(&cur, &p.skin, p.scale, &f, st.s, &sub)?);
+                let fallback = p.face();
+                let faces = if p.faces.is_empty() { std::slice::from_ref(&fallback) } else { p.faces.as_slice() };
+                cur = Arc::new(volumes::volumes_multi(&cur, &p.skin, p.scale, faces, st.s, &sub)?);
             }
         }
         ent.img = Some(cur.clone());
