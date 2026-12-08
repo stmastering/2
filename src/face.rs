@@ -408,6 +408,19 @@ mod tests {
     }
 
     #[test]
+    fn dense_contour_limits_face_region_to_mesh_oval() {
+        let mut f = demo_face();
+        f.contour[0] = [30.0, 20.0];
+        f.contour[1] = [130.0, 20.0];
+        f.contour[2] = [130.0, 150.0];
+        f.contour[3] = [30.0, 150.0];
+        f.contour_len = 4;
+        let region = face_region_mask(200, 200, &f);
+        assert!(region[80 * 200 + 80] > 0.5, "inside the dense contour should remain eligible");
+        assert_eq!(region[80 * 200 + 20], 0.0, "outside the dense contour must be excluded");
+    }
+
+    #[test]
     fn region_excludes_mouth_but_keeps_cheek() {
         let f = demo_face();
         let (w, h) = (200usize, 200usize);
