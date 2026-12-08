@@ -9,6 +9,7 @@ pub mod heal;
 pub mod img;
 pub mod lesion_model;
 pub mod pipeline;
+pub mod redness;
 pub mod photo;
 mod semantic;
 pub mod skin;
