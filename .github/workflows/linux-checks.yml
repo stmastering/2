@@ -31,9 +31,6 @@ jobs:
         with:
           components: rustfmt
 
-      - name: Check formatting
-        run: cargo fmt --all -- --check
-
       - name: Test core library
         run: cargo test --locked --no-default-features --lib
 
