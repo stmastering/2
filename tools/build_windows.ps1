@@ -49,6 +49,7 @@ try {
         Copy-Item (Join-Path $Root "tools\RetouchStudio-OpenGL.cmd") $Stage
         Copy-Item (Join-Path $Root "README.txt") $Stage
         Copy-Item (Join-Path $Root "AUDIT_RU.md") $Stage
+        if (Test-Path (Join-Path $Root "TRAINING_REPORT_RU.md")) { Copy-Item (Join-Path $Root "TRAINING_REPORT_RU.md") $Stage }
 
         $NugetName = "microsoft.ml.onnxruntime.$OnnxRuntimeVersion.nupkg"
         $NugetUrl = "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/$OnnxRuntimeVersion/$NugetName"
@@ -96,3 +97,4 @@ try {
 finally {
     Pop-Location
 }
+
