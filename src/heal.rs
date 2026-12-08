@@ -112,11 +112,14 @@ pub fn heal(
     let mut cur = img.clone();
     let mut count = 0usize;
     for p in 0..passes {
-        let sub = ctl.scoped(p as f32 / passes as f32, 1.0 / passes as f32);
+        let sub = ctl.scoped(p as f32 / passes as f32, 0.85 / passes as f32);
         let r = heal_pass(&cur, skin, raw, clean, exclusion, scale, strength, extra, &sub)?;
         count += r.count;
         cur = r.img;
     }
+    // A separate low-amplitude Lab correction reduces residual local redness
+    // even when no discrete lesion component passes the spot detector.
+    cur = crate::redness::reduce(&cur, skin, exclusion, scale, strength, &ctl.scoped(0.85,0.15))?;
     Ok(HealResult { img: cur, count })
 }
 
