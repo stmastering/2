@@ -1,7 +1,7 @@
 //! Shared ONNX Runtime initialization for the SCRFD detector.
 use std::sync::OnceLock;
 
-pub(crate) fn init() -> Result<(), String> {
+pub fn init() -> Result<(), String> {
     static RUNTIME: OnceLock<Result<(), String>> = OnceLock::new();
     RUNTIME.get_or_init(load).clone()
 }
