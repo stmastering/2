@@ -55,6 +55,39 @@ try {
         Copy-Item (Join-Path $Root "AUDIT_RU.md") $Stage
         if (Test-Path (Join-Path $Root "TRAINING_REPORT_RU.md")) { Copy-Item (Join-Path $Root "TRAINING_REPORT_RU.md") $Stage }
 
+        # Glowlytics ONNX models (MIT). Pin exact hashes for reproducible packaging.
+        $Models = Join-Path $Stage "models"
+        New-Item -ItemType Directory -Force -Path $Models | Out-Null
+        $ModelFiles = @(
+            @{
+                Name = "acne_detector.onnx"
+                Url = "https://huggingface.co/mufasabrownie/glowlytics-skin-models/resolve/main/acne_detector.onnx"
+                Sha256 = "de7b25f3d1e2af69ee18f2b55cb6d93edf3c8dd29662a1c64cf8d903c3fa8526"
+            },
+            @{
+                Name = "skin_signals.onnx"
+                Url = "https://huggingface.co/mufasabrownie/glowlytics-skin-models/resolve/main/skin_signals.onnx"
+                Sha256 = "fcd60873fe5c4964d38f833b791890ee2a0b6507130890e005520625c872e5c6"
+            }
+        )
+        foreach ($Model in $ModelFiles) {
+            $ModelPath = Join-Path $Models $Model.Name
+            Invoke-WebRequest -Uri $Model.Url -OutFile $ModelPath
+            $ActualHash = (Get-FileHash -LiteralPath $ModelPath -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($ActualHash -ne $Model.Sha256) {
+                throw "SHA-256 mismatch for $($Model.Name): $ActualHash"
+            }
+        }
+        @(
+            "Glowlytics Skin Analysis Models",
+            "Source: https://huggingface.co/mufasabrownie/glowlytics-skin-models",
+            "License: MIT (see upstream model card)",
+            "acne_detector.onnx: optional experimental detector, exposed by the app toggle",
+            "skin_signals.onnx: four-signal model asset; inference is not yet exposed in the UI",
+            "SHA-256 acne_detector: de7b25f3d1e2af69ee18f2b55cb6d93edf3c8dd29662a1c64cf8d903c3fa8526",
+            "SHA-256 skin_signals: fcd60873fe5c4964d38f833b791890ee2a0b6507130890e005520625c872e5c6"
+        ) | Set-Content -LiteralPath (Join-Path $Models "GLOWLYTICS-MODELS.txt") -Encoding utf8
+
         $NugetName = "microsoft.ml.onnxruntime.$OnnxRuntimeVersion.nupkg"
         $NugetUrl = "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/$OnnxRuntimeVersion/$NugetName"
         $NugetFile = Join-Path $Work $NugetName
