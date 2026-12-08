@@ -1,0 +1,48 @@
+//! Dense 478-point face landmarks from MediaPipe Face Landmarker.
+use crate::{face::Face,img::Img};
+use mediapipe::{Confidence,FaceLandmarker,Image,ModelSource,Size};
+use std::sync::{Mutex,OnceLock};
+
+static TASK:OnceLock<Result<Mutex<FaceLandmarker>,String>>=OnceLock::new();
+
+fn task_path()->Result<std::path::PathBuf,String>{
+    let exe=std::env::current_exe().map_err(|e|e.to_string())?;
+    let p=exe.parent().ok_or("executable has no parent directory")?.join("models").join("face_landmarker.task");
+    if !p.is_file(){return Err(format!("MediaPipe model not found: {}",p.display()));}
+    Ok(p)
+}
+
+fn init()->Result<Mutex<FaceLandmarker>,String>{
+    let exe=std::env::current_exe().map_err(|e|e.to_string())?;
+    let dll=exe.parent().ok_or("executable has no parent directory")?.join("libmediapipe.dll");
+    if dll.is_file(){std::env::set_var("MEDIAPIPE_LIB",&dll);}
+    let path=task_path()?;
+    let task=FaceLandmarker::builder(ModelSource::path(path))
+        .min_face_detection_confidence(Confidence::new(0.55).map_err(|e|e.to_string())?)
+        .min_face_presence_confidence(Confidence::new(0.55).map_err(|e|e.to_string())?)
+        .build().map_err(|e|e.to_string())?;
+    Ok(Mutex::new(task))
+}
+
+// MediaPipe Face Mesh's canonical oval, ordered around the face.
+const OVAL:[usize;36]=[10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109];
+
+pub fn detect(img:&Img)->Result<Vec<Face>,String>{
+    crate::yunet::init_runtime()?;
+    let rgb=img.to_rgb8();
+    let image=Image::from_rgb(Size{width:img.w as u32,height:img.h as u32},rgb.as_raw()).map_err(|e|e.to_string())?;
+    let mut task=TASK.get_or_init(init).as_ref().map_err(Clone::clone)?.lock().map_err(|e|e.to_string())?;
+    let result=task.detect(&image).map_err(|e|e.to_string())?;
+    let mut faces=Vec::new();
+    for mesh in result.landmarks {
+        if mesh.len()<468 {continue;}
+        let xy=|i:usize|[mesh[i].point.x()*img.w as f32,mesh[i].point.y()*img.h as f32];
+        // MediaPipe canonical eye, nose and mouth landmarks, in Face's expected order.
+        let lm=[xy(263),xy(33),xy(1),xy(291),xy(61)];
+        let mut face=Face::from_landmarks(lm,0.95,img.w);
+        for (dst,&idx) in face.contour.iter_mut().zip(OVAL.iter()) {*dst=xy(idx);}
+        face.contour_len=OVAL.len() as u8;
+        faces.push(face);
+    }
+    Ok(faces)
+}
