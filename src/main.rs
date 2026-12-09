@@ -19,7 +19,7 @@ const BTN_ACCENT: Color32 = Color32::from_rgb(168, 105, 60);
 const BG: Color32 = Color32::from_rgb(20, 22, 26);
 const PANEL: Color32 = Color32::from_rgb(31, 35, 41);
 const MUTED: Color32 = Color32::from_rgb(140, 148, 160);
-const SEG_WARNING: &str = "Не удалось применить защиту MediaPipe. Ретушь не выполнена. Отключите экспериментальную защиту, чтобы продолжить.";
+const SEG_WARNING: &str = "Не удалось построить маску BiSeNet или применить защиту маски. Heal остановлен, чтобы не ретушировать по неполной маске.";
 
 enum Cmd {
     Load { gen: u64, path: PathBuf },
@@ -258,10 +258,9 @@ fn style(ctx: &egui::Context) {
     ctx.set_visuals(v);
     let mut st = (*ctx.style()).clone();
     st.spacing.button_padding = egui::vec2(16.0, 10.0);
-    st.spacing.item_spacing = egui::vec2(10.0, 8.0);
-    // Do not carry an open tooltip from one control to another during a sweep.
     st.interaction.show_tooltips_only_when_still = true;
-    st.interaction.tooltip_grace_time = 0.0;
+    st.interaction.tooltip_grace_time = 0.25;
+    st.spacing.item_spacing = egui::vec2(10.0, 8.0);
     ctx.set_style(st);
 }
 
@@ -455,7 +454,7 @@ impl App {
                         self.res = Some(tex(ctx, "res", self.size.0, self.size.1, &rgba));
                         self.mask_tex = mask_rgba.map(|pixels| tex(ctx, "heal-mask", self.size.0, self.size.1, &pixels));
                         self.busy = false;
-                        self.status = if let Some(message) = warning { message.into() } else if face_found { if defects == 0 { format!("Лицо обнаружено · пятна не найдены · {:.1} с{}", ms as f32 / 1000.0, if self.protect { " · защита MediaPipe" } else { "" }) } else { format!("Исправлено пятен: {defects} · {:.1} с{}", ms as f32 / 1000.0, if self.protect { " · защита MediaPipe" } else { "" }) } } else if self.protect { "Лицо не обнаружено — Heal пропущен".into() } else { format!("Лицо не обнаружено · обработка по маске кожи · пятен: {defects}").into() };
+                        self.status = if let Some(message) = warning { message.into() } else if face_found { if defects == 0 { format!("Лицо обнаружено · пятна не найдены · {:.1} с{}", ms as f32 / 1000.0, if self.protect { " · маска BiSeNet · защита маски" } else { "" }) } else { format!("Исправлено пятен: {defects} · {:.1} с{}", ms as f32 / 1000.0, if self.protect { " · защита маски" } else { "" }) } } else if self.protect { "Лицо не обнаружено — Heal пропущен".into() } else { format!("Лицо не обнаружено · обработка по маске кожи · пятен: {defects}").into() };
                     }
                 }
                 Ev::Cancelled { gen } => {
@@ -553,10 +552,10 @@ impl App {
 
         egui::TopBottomPanel::top("protection").frame(egui::Frame::none().fill(PANEL)
             .inner_margin(egui::Margin::symmetric(16.0, 4.0))).show(ctx, |ui| {
-                let label = RichText::new("Защита ушей, волос, одежды и фона (MediaPipe)").color(MUTED).size(14.0);
+                let label = RichText::new("Защита маски лица").color(MUTED).size(14.0);
                 let toggle = egui::Checkbox::new(&mut self.protect, label);
                 if ui.add_enabled(!self.writing, toggle)
-                    .on_hover_text("MediaPipe ограничивает ретушь кожей лица; уши, шея, волосы, одежда и фон защищены. Можно отключить вручную.")
+                    .on_hover_text("SCRFD определяет лицо, BiSeNet выделяет кожу. Отключите защиту, чтобы разрешить обработку без подтверждённой области лица.")
                     .changed() {
                     self.last_change = None;
                     if self.healed { self.res = None; self.run(); }

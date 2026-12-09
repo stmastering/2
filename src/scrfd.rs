@@ -92,7 +92,7 @@ fn infer_view(img: &Img, offset_x: usize, offset_y: usize, full_width: usize) ->
             if lm.iter().flatten().any(|v|!v.is_finite()) {continue;}
             let g=Geometry::of_points(&lm);
             if g.eye_dist<7.0 || g.eye_to_mouth<7.0 || g.eye_dist>2.5*g.eye_to_mouth || g.eye_to_mouth>2.8*g.eye_dist {continue;}
-            candidates.push(Candidate{bounds,face:Face::from_landmarks(lm,score,full_width)});
+            candidates.push(Candidate{bounds,face:Face::from_detection(bounds,lm,score,full_width)});
         }
     }
     Ok(candidates)
