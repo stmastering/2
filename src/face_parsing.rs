@@ -17,7 +17,7 @@ fn model_path() -> Result<std::path::PathBuf, String> {
     let path = exe.parent().ok_or("executable has no parent directory")?
         .join("models").join("face_parsing_resnet18_v2.onnx");
     if !path.is_file() {
-        return Err(format!("BiSeNet model not found: {}. Run tools\\download_bisenet_model.ps1", path.display()));
+        return Err(format!("BiSeNet model not found: {}. Run Download-BiSeNet-Model.ps1", path.display()));
     }
     Ok(path)
 }
