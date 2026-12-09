@@ -40,6 +40,14 @@ fn forbidden(exclusion: &[f32], i: usize) -> bool {
     exclusion.get(i).copied().unwrap_or(0.0) > 0.25
 }
 
+/// Lower the component seed threshold slightly to recover faint lesions.
+/// Region growth and all subsequent rejection gates remain unchanged.
+#[inline]
+fn recall_seed_threshold(t_hi: f32, t_lo: f32, boost: f32) -> f32 {
+    let max_boost = (t_hi - t_lo - 0.05).max(0.0);
+    t_hi - boost.clamp(0.0, max_boost)
+}
+
 /// Пятно — это отклонение тона: оно темнее или краснее кожи вокруг.
 /// Блик, засветка и светлый волос дефектом не являются, их ретушь не трогает.
 fn contrast_ok(
@@ -210,6 +218,9 @@ fn heal_pass(
     // Меняем порог детекции мягче, чем силу самой коррекции.
     let t_hi = envf("HEAL_TAU_HI", 2.35 - 1.4 * (strength - 0.5));
     let t_lo = (t_hi - envf("HEAL_DLO", 1.5)).max(envf("HEAL_LOFLOOR", 1.0));
+    // Recall-first trial: allow weaker local peaks to seed a component.
+    // The lower growth threshold and conservative component checks are unchanged.
+    let t_seed = recall_seed_threshold(t_hi, t_lo, envf("HEAL_RECALL_BOOST", 0.18));
 
     // ---- дополнительный источник кандидатов (внешний детектор, если включён).
     // Рамка поднимает оценку только в своём ядре, поэтому дальше проходят те же
@@ -264,7 +275,7 @@ fn heal_pass(
     let mut dbg: Option<String> = std::env::var("HEAL_DEBUG_FILE").ok().map(|_| String::new());
     let mut q: Vec<u32> = Vec::new();
     for s in 0..n {
-        if visited[s] || f[s] <= t_hi || skin[s] <= 0.5 || forbidden(exclusion, s) {
+        if visited[s] || f[s] <= t_seed || skin[s] <= 0.5 || forbidden(exclusion, s) {
             continue;
         }
         q.clear();
@@ -513,6 +524,23 @@ fn fit_tone(samples: &[([f32; 3], [f32; 3], f32)], prior: Option<[[f32; 3]; 3]>)
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn recall_boost_lowers_only_the_seed_threshold() {
+        let hi = 2.42;
+        let lo = 0.92;
+        let seed = recall_seed_threshold(hi, lo, 0.18);
+        assert!((seed - 2.24).abs() < 1e-6);
+        assert!(seed > lo);
+    }
+
+    #[test]
+    fn recall_boost_is_clamped_before_growth_threshold() {
+        let seed = recall_seed_threshold(2.0, 1.8, 0.45);
+        assert!((seed - 1.85).abs() < 1e-6);
+        assert!(seed > 1.8);
+        assert_eq!(recall_seed_threshold(2.0, 1.0, -1.0), 2.0);
+    }
+
     #[test]
     fn tone_keeps_lighting_gradient() {
         let samples: Vec<_> = (-5..=5).flat_map(|i| (-5..=5).map(move |j| {
