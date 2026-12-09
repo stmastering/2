@@ -1,7 +1,7 @@
 //! Dense 478-point face landmarks from MediaPipe Face Landmarker.
 use crate::{face::Face,img::Img};
 use mediapipe::{Confidence,FaceLandmarker,Image,ModelSource,Size};
-use std::{num::NonZeroU32, sync::{Mutex,OnceLock}};
+use std::{num::NonZeroU32, path::Path, sync::{Mutex,OnceLock}};
 
 static TASK:OnceLock<Result<Mutex<FaceLandmarker>,String>>=OnceLock::new();
 
@@ -10,6 +10,19 @@ fn task_path()->Result<std::path::PathBuf,String>{
     let p=exe.parent().ok_or("executable has no parent directory")?.join("models").join("face_landmarker.task");
     if !p.is_file(){return Err(format!("MediaPipe model not found: {}",p.display()));}
     Ok(p)
+}
+
+/// Read the task model through Rust's filesystem APIs and pass its bytes to
+/// MediaPipe. The native C API's path handling can fail for non-ASCII Windows
+/// directories (for example, a Cyrillic folder under Downloads); a memory
+/// buffer avoids handing that path to native code at all.
+fn load_model_bytes(path: &Path) -> Result<Vec<u8>, String> {
+    let bytes = std::fs::read(path)
+        .map_err(|e| format!("Cannot read MediaPipe model '{}': {e}", path.display()))?;
+    if bytes.is_empty() {
+        return Err(format!("MediaPipe model is empty: {}", path.display()));
+    }
+    Ok(bytes)
 }
 
 fn init()->Result<Mutex<FaceLandmarker>,String>{
@@ -27,7 +40,11 @@ fn init()->Result<Mutex<FaceLandmarker>,String>{
     };
     std::env::set_var("MEDIAPIPE_LIB",&dll);
     let path=task_path()?;
-    let task=FaceLandmarker::builder(ModelSource::path(path))
+    // Use ModelSource::bytes rather than ModelSource::path: the latter sends
+    // a filesystem path through the native MediaPipe API, which is not
+    // reliable for Unicode paths on Windows.
+    let model=load_model_bytes(&path)?;
+    let task=FaceLandmarker::builder(ModelSource::bytes(model))
         .min_face_detection_confidence(Confidence::new(0.55).map_err(|e|e.to_string())?)
         .min_face_presence_confidence(Confidence::new(0.55).map_err(|e|e.to_string())?)
         .num_faces(NonZeroU32::new(12).unwrap())
@@ -64,4 +81,30 @@ pub fn detect(img:&Img)->Result<Vec<Face>,String>{
         faces.push(face);
     }
     Ok(faces)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn model_bytes_can_be_read_from_a_unicode_windows_style_path() {
+        let dir = std::env::temp_dir().join(format!("retouch-модель-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("face_landmarker.task");
+        let expected = vec![0x4d, 0x50, 0x54, 0x41, 0x53, 0x4b];
+        std::fs::write(&path, &expected).unwrap();
+        assert_eq!(load_model_bytes(&path).unwrap(), expected);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn empty_model_file_is_reported() {
+        let dir = std::env::temp_dir().join(format!("retouch-empty-model-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("face_landmarker.task");
+        std::fs::write(&path, []).unwrap();
+        assert!(load_model_bytes(&path).unwrap_err().contains("empty"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }
