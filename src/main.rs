@@ -276,9 +276,7 @@ impl App {
         let (ttx, tctx) = (wtx.clone(), cc.egui_ctx.clone());
         std::thread::spawn(move || thumbnails(thumbnails_rx, ttx, tctx));
         let ctx = cc.egui_ctx.clone();
-        let gpu_limit = if let Some(render) = &cc.wgpu_render_state {
-            render.device.limits().max_texture_dimension_2d
-        } else if let Some(gl) = &cc.gl {
+        let gpu_limit = if let Some(gl) = &cc.gl {
             (unsafe { gl.get_parameter_i32(eframe::glow::MAX_TEXTURE_SIZE) }).max(1) as u32
         } else {
             2048
@@ -692,26 +690,17 @@ impl App {
     }
 }
 
-fn run_window(renderer: eframe::Renderer, started: &std::cell::Cell<bool>) -> eframe::Result<()> {
-    let backend = match renderer {
-        eframe::Renderer::Wgpu => "Direct3D 12",
-        eframe::Renderer::Glow => "OpenGL",
-    };
+fn run_window(started: &std::cell::Cell<bool>) -> eframe::Result<()> {
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1360.0, 860.0])
             .with_min_inner_size([980.0, 620.0])
             .with_drag_and_drop(true)
             .with_transparent(false)
-            .with_title(format!("Retouch Studio 0.8.0 — {backend}")),
-        renderer,
+            .with_title("Retouch Studio 0.8.0 — OpenGL"),
+        renderer: eframe::Renderer::Glow,
         run_and_return: true,
         vsync: true,
-        wgpu_options: eframe::egui_wgpu::WgpuConfiguration {
-            supported_backends: eframe::wgpu::Backends::DX12,
-            present_mode: eframe::wgpu::PresentMode::Fifo,
-            ..Default::default()
-        },
         ..Default::default()
     };
     eframe::run_native("Retouch Studio", opts, Box::new(|cc| {
@@ -722,11 +711,8 @@ fn run_window(renderer: eframe::Renderer, started: &std::cell::Cell<bool>) -> ef
 }
 
 fn main() -> eframe::Result<()> {
-    // OpenGL is the stable default on Windows as well: some systems initialize
-    // D3D12 successfully but fail later during presentation. The OpenGL launcher
-    // and the regular EXE therefore use the same tested renderer.
     let started = std::cell::Cell::new(false);
-    run_window(eframe::Renderer::Glow, &started)
+    run_window(&started)
 }
 
 #[cfg(test)]
