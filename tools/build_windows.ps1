@@ -114,6 +114,7 @@ try {
         if (-not (Test-Path -LiteralPath $MpDllTarget) -or (Get-Item -LiteralPath $MpDllTarget).Length -eq 0) {
             throw "MediaPipe runtime DLL was not copied into the application package"
         }
+        Write-Host "Packaged MediaPipe runtime: $MpDllTarget"
 
         @(
             "SCRFD 2.5G face detector: InsightFace pretrained weights.",
