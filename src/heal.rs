@@ -402,6 +402,26 @@ fn heal_pass(
     for (ci, c) in comps.iter().enumerate() {
         ctl.check()?;
         ctl.scoped(0.5, 0.5).set(ci as f32 / count as f32);
+        // Dispatch only accepted detector components. The original Heal path
+        // remains the conservative fallback for ambiguous medium-sized areas.
+        let area = c.px.len();
+        let kind = crate::candidates::SizePolicy::default().classify(area);
+        if matches!(kind, crate::candidates::RepairKind::Telea | crate::candidates::RepairKind::LargeInpaint) {
+            let mut local_mask = vec![0u8; n];
+            for &p in &c.px { local_mask[p as usize] = 1; }
+            let filled = if kind == crate::candidates::RepairKind::Telea {
+                crate::inpaint::telea(&out, &local_mask)
+            } else {
+                crate::inpaint::large_region(&out, &local_mask)
+            };
+            for &p in &c.px {
+                let i=p as usize;
+                for ch in 0..3 { out.d[3*i+ch] = out.d[3*i+ch] * (1.0-opacity) + filled.d[3*i+ch] * opacity; }
+                best[i]=opacity;
+            }
+            repaired += 1;
+            continue;
+        }
         let diameter = (c.x1 - c.x0 + 1).max(c.y1 - c.y0 + 1) as f32;
         let feather = (diameter * 0.34 + 3.0).clamp(4.0, 25.0);
         let radius = (diameter * 0.85 + 9.0).clamp(12.0, 82.0);
