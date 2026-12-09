@@ -17,6 +17,7 @@ pub mod volumes;
 pub mod scrfd;
 pub mod ort_runtime;
 pub mod mediapipe_face;
+pub mod face_parsing;
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
