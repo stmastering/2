@@ -20,7 +20,6 @@ const BG: Color32 = Color32::from_rgb(20, 22, 26);
 const PANEL: Color32 = Color32::from_rgb(31, 35, 41);
 const MUTED: Color32 = Color32::from_rgb(140, 148, 160);
 const SEG_WARNING: &str = "Не удалось применить защиту MediaPipe. Ретушь не выполнена. Отключите экспериментальную защиту, чтобы продолжить.";
-const ORT_WARNING: &str = "Не удалось загрузить SCRFD и MediaPipe Face Landmarker. Проверьте целостность архива и наличие Visual C++ Redistributable x64.";
 
 enum Cmd {
     Load { gen: u64, path: PathBuf },
@@ -450,7 +449,7 @@ impl App {
                         self.res = Some(tex(ctx, "res", self.size.0, self.size.1, &rgba));
                         self.mask_tex = mask_rgba.map(|pixels| tex(ctx, "heal-mask", self.size.0, self.size.1, &pixels));
                         self.busy = false;
-                        self.status = if let Some(message) = warning { message.into() } else if face_found { if defects == 0 { format!("Лицо обнаружено · пятна не найдены · {:.1} с{}", ms as f32 / 1000.0, if self.protect { " · защита MediaPipe" } else { "" }) } else { format!("Исправлено пятен: {defects} · {:.1} с{}", ms as f32 / 1000.0, if self.protect { " · защита MediaPipe" } else { "" }) } } else { format!("Лицо не обнаружено — Heal пропущен ({defects} пятен)").into() };
+                        self.status = if let Some(message) = warning { message.into() } else if face_found { if defects == 0 { format!("Лицо обнаружено · пятна не найдены · {:.1} с{}", ms as f32 / 1000.0, if self.protect { " · защита MediaPipe" } else { "" }) } else { format!("Исправлено пятен: {defects} · {:.1} с{}", ms as f32 / 1000.0, if self.protect { " · защита MediaPipe" } else { "" }) } } else if self.protect { "Лицо не обнаружено — Heal пропущен".into() } else { format!("Лицо не обнаружено · обработка по маске кожи · пятен: {defects}").into() };
                     }
                 }
                 Ev::Cancelled { gen } => {
