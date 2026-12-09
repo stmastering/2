@@ -381,7 +381,7 @@ impl App {
         self.writing = true;
         self.status = "Пакетная обработка…".into();
         let files = self.items.iter().map(|i| i.path.clone()).collect();
-        self.start(Cmd::Batch { files, dir, s: self.strength, protect: self.protect, acne: self.acne });
+        self.start(Cmd::Batch { files, dir, s: self.strength, smoothing: self.smoothing, protect: self.protect, acne: self.acne });
     }
 }
 
@@ -780,6 +780,7 @@ mod tests {
                 .collect(),
             sel: None,
             strength: 0.45,
+            smoothing: 0.0,
             smoothing: 0.0,
             mask_opacity: 0.68,
             healed: false,
