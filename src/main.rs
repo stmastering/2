@@ -552,10 +552,10 @@ impl App {
 
         egui::TopBottomPanel::top("protection").frame(egui::Frame::none().fill(PANEL)
             .inner_margin(egui::Margin::symmetric(16.0, 4.0))).show(ctx, |ui| {
-                let label = RichText::new("Защита ушей, волос, одежды и фона (MediaPipe)").color(MUTED).size(14.0);
+                let label = RichText::new("Защита маски лица").color(MUTED).size(14.0);
                 let toggle = egui::Checkbox::new(&mut self.protect, label);
                 if ui.add_enabled(!self.writing, toggle)
-                    .on_hover_text("BiSeNet строит маску кожи лица; MediaPipe дополнительно защищает уши, шею, волосы, одежду и фон. Можно отключить вручную.")
+                    .on_hover_text("SCRFD определяет лицо, BiSeNet выделяет кожу. Отключите защиту, чтобы разрешить обработку без подтверждённой области лица.")
                     .changed() {
                     self.last_change = None;
                     if self.healed { self.res = None; self.run(); }
