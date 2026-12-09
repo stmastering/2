@@ -10,6 +10,8 @@ pub struct HealResult {
     pub count: usize,
     /// Soft alpha mask used by the actual Heal correction.
     pub mask: Vec<f32>,
+    /// Binary cores of accepted detector components, before feathering.
+    pub candidates: Vec<f32>,
 }
 
 struct Comp {
@@ -114,11 +116,13 @@ pub fn heal(
     let mut cur = img.clone();
     let mut count = 0usize;
     let mut mask = vec![0.0f32; img.w * img.h];
+    let mut candidates = vec![0.0f32; img.w * img.h];
     for p in 0..passes {
         let sub = ctl.scoped(p as f32 / passes as f32, 0.85 / passes as f32);
         let r = heal_pass(&cur, skin, raw, clean, exclusion, scale, strength, extra, &sub)?;
         count += r.count;
         for (dst, src) in mask.iter_mut().zip(r.mask.iter()) { *dst = dst.max(*src); }
+        for (dst, src) in candidates.iter_mut().zip(r.candidates.iter()) { *dst = dst.max(*src); }
         cur = r.img;
     }
     // A separate low-amplitude Lab correction reduces residual local redness
@@ -129,7 +133,7 @@ pub fn heal(
         *dst = dst.max(src);
     }
     cur = reduced;
-    Ok(HealResult { img: cur, count, mask })
+    Ok(HealResult { img: cur, count, mask, candidates })
 }
 
 fn heal_pass(
@@ -147,7 +151,7 @@ fn heal_pass(
     let n = w * h;
     let envf = |k: &str, d: f32| std::env::var(k).ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(d);
     if strength <= 0.001 {
-        return Ok(HealResult { img: img.clone(), count: 0, mask: vec![0.0; n] });
+        return Ok(HealResult { img: img.clone(), count: 0, mask: vec![0.0; n], candidates: vec![0.0; n] });
     }
     let base = base_mask(clean, skin);
     let y = img.luma();
@@ -377,8 +381,10 @@ fn heal_pass(
         }
     }
     let count = comps.len();
+    let mut candidate_mask = vec![0.0f32; n];
+    for c in &comps { for &p in &c.px { candidate_mask[p as usize] = 1.0; } }
     if count == 0 {
-        return Ok(HealResult { img: img.clone(), count: 0, mask: vec![0.0; n] });
+        return Ok(HealResult { img: img.clone(), count: 0, mask: vec![0.0; n], candidates: candidate_mask });
     }
 
     // Work in small patches; no full-frame dilation for every candidate.
@@ -462,7 +468,7 @@ fn heal_pass(
         repaired += 1;
     }
     ctl.set(1.0);
-    Ok(HealResult { img: out, count: repaired, mask: best })
+    Ok(HealResult { img: out, count: repaired, mask: best, candidates: candidate_mask })
 }
 
 // Weighted plane fit with an optional robust second iteration. The first-order
