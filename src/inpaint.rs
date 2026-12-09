@@ -5,11 +5,11 @@ use crate::img::Img;
 use std::collections::VecDeque;
 
 pub fn telea(img: &Img, mask: &[u8]) -> Img {
-    fill_layers(img, mask, 4, false)
+    fill_layers(img, mask, img.w.max(img.h).min(u16::MAX as usize - 1), false)
 }
 
 pub fn large_region(img: &Img, mask: &[u8]) -> Img {
-    fill_layers(img, mask, 16, true)
+    fill_layers(img, mask, img.w.max(img.h).min(u16::MAX as usize - 1), true)
 }
 
 fn fill_layers(img: &Img, mask: &[u8], radius: usize, harmonic: bool) -> Img {
@@ -50,11 +50,12 @@ fn fill_layers(img: &Img, mask: &[u8], radius: usize, harmonic: bool) -> Img {
         }
     }
     if harmonic {
-        // Relax the interior while keeping the observed boundary immutable.
+        // Relax only masked interior pixels; observed boundary remains immutable.
+        let interior: Vec<usize> = (0..n).filter(|&i| mask[i]!=0 && dist[i]>1 && dist[i]!=u16::MAX).collect();
         let mut a=out.d.clone();
         for _ in 0..80 {
             std::mem::swap(&mut out.d,&mut a);
-            for i in 0..n { if mask[i]==0 || dist[i]==1 {continue;} let x=i%w; let y=i/w;
+            for &i in &interior { let x=i%w; let y=i/w;
                 let ns=[if x>0 {Some(i-1)}else{None},if x+1<w {Some(i+1)}else{None},if y>0 {Some(i-w)}else{None},if y+1<h {Some(i+w)}else{None}];
                 for c in 0..3 {let mut sum=0.0;let mut k=0.0;for j in ns.into_iter().flatten(){sum+=a[3*j+c];k+=1.0;}if k>0.0{out.d[3*i+c]=sum/k;}}
             }
