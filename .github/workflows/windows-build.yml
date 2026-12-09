@@ -9,6 +9,7 @@ on:
       - feature/single-portrait-detection-fix
       - fix/clear-stale-mask-on-photo-load
       - feature/mediapipe-depth-diagnostics
+      - feature/hybrid-skin-defects-experiment
   push:
     branches:
       - main
@@ -17,6 +18,7 @@ on:
       - fix/clear-stale-mask-on-photo-load
       - feature/mediapipe-depth-diagnostics
       - feature/bisenet-face-parsing-experiment
+      - feature/hybrid-skin-defects-experiment
     paths:
       - ".github/workflows/windows-build.yml"
       - "Cargo.toml"
