@@ -13,12 +13,6 @@ pub const LM_MOUTH_L: usize = 4;
 // геометрия лица в долях от расстояния между глазами (как в Python-проекте)
 const FACE_SIDE: f32 = 1.30;
 const FACE_CENTRE: f32 = 0.25;
-const EYE_RADIUS: f32 = 0.30;
-const BROW_OFFSET: f32 = 0.35;
-const BROW_AXIS_X: f32 = 0.42;
-const BROW_AXIS_Y: f32 = 0.22;
-const MOUTH_AXIS_X: f32 = 0.68;
-const MOUTH_AXIS_Y: f32 = 0.23;
 const EDGE_MARGIN: f32 = 0.05;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -196,7 +190,7 @@ pub fn exclusion_mask(w: usize, h: usize, face: &Face) -> Plane {
     for &eye in &[face.landmarks[LM_EYE_R], face.landmarks[LM_EYE_L]] {
         ellipse(&mut m, w, h, (eye[0], eye[1]), g.eye_dist * 0.12, g.eye_dist * 0.09, ang);
     }
-    ellipse(&mut m, w, h, g.mouth_mid, g.mouth_width * 0.55, g.eye_dist * 0.10, ang);
+    ellipse(&mut m, w, h, g.mouth_mid, g.eye_dist * 0.12, g.mouth_width * 0.55, ang);
     m
 }
 
@@ -208,7 +202,6 @@ pub fn exclusion_mask_for_image(w: usize, h: usize, face: &Face, img: &crate::im
         let g = Geometry::of(face);
         let lip_edge = crate::filters::dilate(&m, w, h, ((g.eye_dist * 0.012).round() as usize).max(1));
         let lum = img.luma();
-        let local = crate::filters::blur(&lum, w, h, (g.eye_dist * 0.08).max(2.0));
         let (lab_l, lab_a, _) = crate::skin::to_lab(img);
         for i in 0..m.len() {
             if lip_edge[i] > 0.5 && lab_a[i] > 8.0 && lab_l[i] > 12.0 && lab_l[i] < 88.0 {
@@ -228,8 +221,8 @@ pub fn exclusion_mask_for_image(w: usize, h: usize, face: &Face, img: &crate::im
     let local = crate::filters::blur(&lum, w, h, (g.eye_dist * 0.10).max(2.0));
     let (lab_l, lab_a, _) = crate::skin::to_lab(img);
     let mut mouth = vec![0.0; w * h];
-    ellipse(&mut mouth, w, h, g.mouth_mid, (g.mouth_width * 0.62).max(g.eye_dist * 0.24),
-        (g.eye_dist * 0.16).max(2.0), g.angle_deg());
+    ellipse(&mut mouth, w, h, g.mouth_mid, (g.eye_dist * 0.16).max(2.0),
+        (g.mouth_width * 0.62).max(g.eye_dist * 0.24), g.angle_deg());
     for i in 0..m.len() {
         if mouth[i] > 0.5 && lab_a[i] > 8.0 && lab_l[i] > 12.0 && lab_l[i] < 88.0 { m[i] = 1.0; }
     }
