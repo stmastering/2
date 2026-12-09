@@ -47,6 +47,8 @@ pub struct Prepared {
     pub scale: f32,
     pub protection_error: Option<String>,
     pub protection_enabled: bool,
+    /// Errors from the face detectors, retained for visible diagnostics.
+    pub detector_errors: Vec<String>,
     /// найденные лица (с опорными точками)
     pub faces: Arc<Vec<Face>>,
 }
@@ -64,8 +66,15 @@ impl Prepared {
         // 1. цветовая маска кожи по всему кадру
         let (soft_all, raw, scale) = crate::skin::skin_mask(&img);
         // 2. лицо: по нему строятся зоны-исключения (глаза, брови, рот)
-        let scrfd = crate::scrfd::detect(&img).unwrap_or_else(|e| { eprintln!("SCRFD: {e}"); Vec::new() });
-        let dense = crate::mediapipe_face::detect(&img).unwrap_or_else(|e| { eprintln!("MediaPipe Face Landmarker: {e}"); Vec::new() });
+        let mut detector_errors = Vec::new();
+        let scrfd = crate::scrfd::detect(&img).unwrap_or_else(|e| {
+            detector_errors.push(format!("SCRFD: {e}"));
+            Vec::new()
+        });
+        let dense = crate::mediapipe_face::detect(&img).unwrap_or_else(|e| {
+            detector_errors.push(format!("MediaPipe Face Landmarker: {e}"));
+            Vec::new()
+        });
         // SCRFD provides robust face proposals; MediaPipe supplies the dense
         // geometry. If SCRFD is unavailable or finds nothing, use MediaPipe
         // directly rather than falling back to a second detector.
@@ -122,6 +131,7 @@ impl Prepared {
             scale,
             protection_error,
             protection_enabled: protect,
+            detector_errors,
             faces: Arc::new(faces),
         }
     }
