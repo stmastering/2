@@ -12,6 +12,7 @@ on:
   push:
     branches:
       - main
+      - work/stable-0.8.0
       - feature/mesh-contour-skin-mask
       - feature/single-portrait-detection-fix
       - fix/clear-stale-mask-on-photo-load
