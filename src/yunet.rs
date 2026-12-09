@@ -76,16 +76,16 @@ fn infer(img: &Img) -> Result<Vec<Face>, String> {
         if cls.len() != cols*cols || obj.len() != cls.len() || bbox.len() != cls.len()*4 || kps.len() != cls.len()*10 { return Err("Shape mismatch".into()); }
         for i in 0..cls.len() {
             let score = (cls[i].clamp(0.0,1.0) * obj[i].clamp(0.0,1.0)).sqrt();
-            if !score.is_finite() || score < 0.80 { continue; }
+            if !score.is_finite() || score < 0.75 { continue; }
             let (x, y, st) = ((i % cols) as f32, (i / cols) as f32, stride as f32);
             let (cx, cy) = ((x+bbox[4*i])*st, (y+bbox[4*i+1])*st);
             if !(0.0..w as f32).contains(&cx) || !(0.0..h as f32).contains(&cy) { continue; }
             let (hw, hh) = (0.5*bbox[4*i+2].exp()*st, 0.5*bbox[4*i+3].exp()*st);
-            if !hw.is_finite() || !hh.is_finite() || hw.min(hh) < 4.0 { continue; }
+            if !hw.is_finite() || !hh.is_finite() || hw.min(hh) < 3.0 { continue; }
             let lm = std::array::from_fn(|k| [(x+kps[10*i+2*k])*st*sx, (y+kps[10*i+2*k+1])*st*sy]);
             if lm.iter().flatten().any(|v| !v.is_finite()) { continue; }
             let g = Geometry::of_points(&lm);
-            if g.eye_dist < 7.0 || g.eye_to_mouth < 7.0 || g.eye_dist > 2.4*g.eye_to_mouth || g.eye_to_mouth > 2.8*g.eye_dist { continue; }
+            if g.eye_dist < 4.5 || g.eye_to_mouth < 4.5 || g.eye_dist > 2.4*g.eye_to_mouth || g.eye_to_mouth > 2.8*g.eye_dist { continue; }
             candidates.push(Candidate { bounds: [cx-hw, cy-hh, cx+hw, cy+hh], face: Face::from_landmarks(lm, score, img.w) });
         }
     }
