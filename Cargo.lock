@@ -2153,7 +2153,6 @@ version = "0.8.0"
 dependencies = [
  "eframe",
  "image",
- "mediapipe",
  "ort",
  "rayon",
  "rfd",
