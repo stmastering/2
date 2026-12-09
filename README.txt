@@ -25,7 +25,7 @@ Retouch Studio 0.8 — локальная ретушь кожи для Windows 1
   • Поддерживаются одиночные портреты и групповые фотографии: одновременно
     обрабатывается до 12 лиц. На кадрах высокого разрешения (в том числе
     24–45 Мп) SCRFD ищет лица по перекрывающимся фрагментам 1024×1024, а не
-    уменьшает весь оригинал до одного превью. MediaPipe уточняет до 478
+    уменьшает весь оригинал до одного превью. BiSeNet + MediaPipe уточняет до 478
     ориентиров на найденном лице. Для каждого лица строится своя защитная
     область; маски объединяются, а семантический фильтр отдельно защищает
     волосы, бороды, одежду и фон. Если лицо не найдено, ретушь не применяется:
@@ -124,3 +124,57 @@ Retouch Studio 0.8 — локальная ретушь кожи для Windows 1
   .github/workflows/windows-build.yml (автоматически при push в рабочую ветку и при PR в main).
   Техническая оценка внешних моделей aoguai и ограничения их подключения:
   AOGUAI_INTEGRATION_RU.md.
+
+
+Разглаживание кожи
+-------------------
+Отдельный ползунок «Разглаживание кожи · чувствительность» управляет мягким edge-preserving фильтром внутри маски BiSeNet. Нулевое значение отключает разглаживание. Маска SCRFD/BiSeNet и зоны защиты глаз, бровей и губ ограничивают область воздействия. Интенсивность Heal остаётся независимой.
+
+
+ONNX model paths (optional overrides)
+-------------------------------------
+By default, the Windows build loads models from the ./models directory next to the executable.
+For custom locations, set RETOUCH_SCRFD_MODEL to the SCRFD ONNX file path and/or
+RETOUCH_BISENET_MODEL to the BiSeNet ONNX file path before launching the application.
+The application validates file presence and ONNX session/model compatibility during initialization.
+The BiSeNet skin mask uses CelebAMask-HQ classes 1 (skin), 10 (nose), and 14 (neck);
+feature exclusions for eyes, eyebrows and mouth remain applied by the existing pipeline.
+
+
+Experimental defect-size tuning (advanced)
+------------------------------------------
+The calibrated Heal detector keeps its release defaults. For controlled tests,
+the connected-component limits can be overridden before launch:
+  HEAL_MIN_AREA       minimum component area in pixels (default 3)
+  HEAL_MAX_AREA       maximum component area in pixels (default: scale-derived)
+  HEAL_MAX_DIAMETER   maximum component bounding-box diameter (default: scale-derived)
+Values are clamped to safe bounds; maximum area is never lower than minimum area.
+These are diagnostic environment overrides, not recommended everyday presets.
+The optional Glowlytics YOLO source remains disabled by default because evaluation
+on the project's 39 paired images showed substantially lower AP than the calibrated
+native detector. Native Heal remains the primary detector and repair method.
+
+
+Size-aware native defect repair
+-------------------------------
+The experimental precision branch now assigns conservative repair profiles by
+connected-component diameter. Tiny spots use a tighter context radius and retain
+more high-frequency texture; medium spots use the calibrated default profile;
+larger accepted spots use a wider lighting context and softer feather.
+All sizes still use the existing native local-lighting reconstruction. This is
+not yet Telea or MI-GAN, and no unverified model weights or new runtime
+dependencies are included. The stable branch is unchanged.
+
+
+Windows GUI renderer
+--------------------
+The Windows GUI is built with eframe's OpenGL (Glow) renderer only.
+The Direct3D 12 / wgpu backend is not compiled into the GUI build.
+This does not change CPU image processing, SCRFD, BiSeNet, Heal or smoothing.
+For OpenGL stability, use a current graphics driver with OpenGL support.
+
+SCRFD close-up retry
+--------------------
+When the full-frame SCRFD pass finds no face on an image up to 1024 px,
+the detector retries overlapping 90% crops. This is a scale/coverage fallback;
+the SCRFD model, score threshold and landmark geometry filters are unchanged.
