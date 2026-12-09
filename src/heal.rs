@@ -5,6 +5,27 @@ use crate::img::Img;
 use crate::{Cancelled, Ctl};
 use rayon::prelude::*;
 
+/// Size-aware parameters for the native texture-preserving repair.
+/// This keeps the calibrated local-lighting reconstruction; it does not pretend
+/// to be OpenCV Telea or a learned inpainting backend.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct RepairProfile {
+    feather_scale: f32,
+    radius_scale: f32,
+    gap_scale: f32,
+    texture_keep: f32,
+}
+
+fn repair_profile(diameter: f32) -> RepairProfile {
+    if diameter <= 4.0 {
+        RepairProfile { feather_scale: 0.26, radius_scale: 0.70, gap_scale: 0.16, texture_keep: 0.82 }
+    } else if diameter <= 14.0 {
+        RepairProfile { feather_scale: 0.34, radius_scale: 0.85, gap_scale: 0.20, texture_keep: 0.72 }
+    } else {
+        RepairProfile { feather_scale: 0.42, radius_scale: 1.05, gap_scale: 0.24, texture_keep: 0.64 }
+    }
+}
+
 pub struct HealResult {
     pub img: Img,
     pub count: usize,
@@ -432,9 +453,10 @@ fn heal_pass(
         ctl.check()?;
         ctl.scoped(0.5, 0.5).set(ci as f32 / count as f32);
         let diameter = (c.x1 - c.x0 + 1).max(c.y1 - c.y0 + 1) as f32;
-        let feather = (diameter * 0.34 + 3.0).clamp(4.0, 25.0);
-        let radius = (diameter * 0.85 + 9.0).clamp(12.0, 82.0);
-        let gap = (diameter * 0.20 + 2.0).clamp(3.0, 15.0);
+        let profile = repair_profile(diameter);
+        let feather = (diameter * profile.feather_scale + 3.0).clamp(3.0, 25.0);
+        let radius = (diameter * profile.radius_scale + 9.0).clamp(10.0, 82.0);
+        let gap = (diameter * profile.gap_scale + 2.0).clamp(2.0, 15.0);
         let (cx, cy) = ((c.x0 + c.x1) as f32 * 0.5, (c.y0 + c.y1) as f32 * 0.5);
         let pad = (radius * 1.35).ceil() as i32;
         let (x0, y0) = ((cx as i32 - pad).max(0), (cy as i32 - pad).max(0));
@@ -486,7 +508,7 @@ fn heal_pass(
             for ch in 0..3 {
                 let original = img.d[3*i + ch];
                 let texture = (original - tone[ch][i]).abs();
-                let retain = 1.0 - 0.72 * smoothstep(0.013, 0.065, texture);
+                let retain = 1.0 - profile.texture_keep * smoothstep(0.013, 0.065, texture);
                 // Do not turn the surrounding skin into a colour-matched disc:
                 // use the low-frequency correction and keep pore contrast.
                 let rgb = l + (delta[ch] - l) * 0.90;
@@ -563,6 +585,15 @@ mod tests {
         assert_eq!(limits.min_area, 20);
         assert_eq!(limits.max_area, 20);
         assert_eq!(limits.max_diameter, 4096);
+    }
+
+    #[test]
+    fn repair_profile_scales_with_defect_size() {
+        let tiny = repair_profile(3.0);
+        let medium = repair_profile(8.0);
+        let large = repair_profile(20.0);
+        assert!(tiny.radius_scale < medium.radius_scale && medium.radius_scale < large.radius_scale);
+        assert!(tiny.texture_keep > medium.texture_keep && medium.texture_keep > large.texture_keep);
     }
 
     #[test]
