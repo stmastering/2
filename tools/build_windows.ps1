@@ -104,10 +104,6 @@ try {
 
         $Licenses = Join-Path $Stage "licenses"
         New-Item -ItemType Directory -Force -Path $Licenses | Out-Null
-        foreach ($File in @("MediaPipe-LICENSE.txt", "MediaPipe-NOTICE.txt")) {
-            $Source = Join-Path $Root "models\$File"
-            if (Test-Path $Source) { Copy-Item $Source $Licenses }
-        }
         foreach ($Pair in @(
             @{ Source = "LICENSE"; Destination = "ONNX-Runtime-LICENSE.txt" },
             @{ Source = "ThirdPartyNotices.txt"; Destination = "ONNX-Runtime-ThirdPartyNotices.txt" }
