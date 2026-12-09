@@ -57,7 +57,7 @@ try {
         Copy-Item (Join-Path $Root "AUDIT_RU.md") $Stage
         if (Test-Path (Join-Path $Root "TRAINING_REPORT_RU.md")) { Copy-Item (Join-Path $Root "TRAINING_REPORT_RU.md") $Stage }
 
-        # Only runtime face models are shipped. Experimental Glowlytics,
+        # Runtime face models and the BiSeNet research checkpoint are shipped. Experimental Glowlytics,
         # legacy ONNX files and training checkpoints are deliberately excluded.
         $FaceModelDir = Join-Path $Stage "models"
         New-Item -ItemType Directory -Force -Path $FaceModelDir | Out-Null
@@ -69,11 +69,20 @@ try {
             throw "SHA-256 mismatch for SCRFD model: $ScrfdHash"
         }
 
-        $BiSeNetPath = Join-Path $Root "models\\face_parsing_resnet18_v2.onnx"
-        if (Test-Path -LiteralPath $BiSeNetPath) {
-            Copy-Item -LiteralPath $BiSeNetPath -Destination (Join-Path $FaceModelDir "face_parsing_resnet18_v2.onnx")
-            Write-Host "Packaged optional BiSeNet ResNet18 v2 model."
+        # BiSeNet ResNet18 v2: ONNX for application inference + PyTorch checkpoint for research/fine-tuning.
+        $BiSeNetOnnx = Join-Path $FaceModelDir "face_parsing_resnet18_v2.onnx"
+        $BiSeNetPt = Join-Path $FaceModelDir "face_parsing_resnet18_v2.pt"
+        Invoke-WebRequest -Uri "https://github.com/yakhyo/face-parsing/releases/download/weights/resnet18_v2.onnx" -OutFile $BiSeNetOnnx
+        Invoke-WebRequest -Uri "https://github.com/yakhyo/face-parsing/releases/download/weights/resnet18_v2.pt" -OutFile $BiSeNetPt
+        $BiSeNetOnnxHash = (Get-FileHash -LiteralPath $BiSeNetOnnx -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($BiSeNetOnnxHash -ne "e2be78c67f667d59d2ab4a21071b00954824c4c3b329dd92593afd319dd70a16") {
+            throw "SHA-256 mismatch for BiSeNet ONNX weights: $BiSeNetOnnxHash"
         }
+        $BiSeNetPtHash = (Get-FileHash -LiteralPath $BiSeNetPt -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($BiSeNetPtHash -ne "efa6d4753cd420a070306df89ac8e7df0810e238a25aeda3c7bfc972e64cea82") {
+            throw "SHA-256 mismatch for BiSeNet PyTorch checkpoint: $BiSeNetPtHash"
+        }
+        Write-Host "Packaged verified BiSeNet ResNet18 v2 ONNX and PyTorch research weights."
 
         $LandmarkerPath = Join-Path $FaceModelDir "face_landmarker.task"
         Invoke-WebRequest -Uri "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task" -OutFile $LandmarkerPath
@@ -111,8 +120,11 @@ try {
             "Source: https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
             "SHA-256: $LandmarkerHash",
             "MediaPipe Tasks C API runtime: official mediapipe 0.10.35 Windows x64 wheel; SHA-256 verified.",
-            "BiSeNet Face Parsing ResNet18 v2 is optional and is not downloaded by the build.",
-            "BiSeNet weights are trained on CelebAMask-HQ (non-commercial research terms).",
+            "BiSeNet Face Parsing ResNet18 v2 ONNX (runtime) and PyTorch checkpoint (research/fine-tuning).",
+            "SHA-256 ONNX: $BiSeNetOnnxHash",
+            "SHA-256 PyTorch: $BiSeNetPtHash",
+            "BiSeNet code: MIT; released weights trained on CelebAMask-HQ, for non-commercial research only.",
+            "Use and redistribution of these weights must remain within the applicable dataset/model terms.",
             "Source: https://github.com/yakhyo/face-parsing"
         ) | Set-Content -LiteralPath (Join-Path $FaceModelDir "FACE-MODELS-LICENSE.txt") -Encoding utf8
 
