@@ -119,8 +119,14 @@ fn infer(img: &Img) -> Result<Vec<Face>, String> {
     if img.w <= TILE && img.h <= TILE {
         candidates.extend(infer_view(img, 0, 0, img.w)?);
     } else {
-        // For high-resolution images avoid resizing a full 24–45 MP frame.
-        // Work on bounded 1024 px crops with overlap instead.
+        // First inspect the complete composition. This catches large close-up
+        // portraits whose face is cut by every individual tile, and gives SCRFD
+        // a coherent view of the full head. The tile pass below preserves detail
+        // for smaller faces and group portraits.
+        candidates.extend(infer_view(img, 0, 0, img.w)?);
+
+        // Then inspect bounded overlapping crops so small faces do not disappear
+        // when the complete high-resolution frame is reduced to 640 px.
         for y in tile_starts(img.h) {
             for x in tile_starts(img.w) {
                 let tw = (img.w-x).min(TILE);
