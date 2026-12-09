@@ -29,6 +29,17 @@ fn init() -> Result<Mutex<Session>, String> {
     Ok(Mutex::new(session))
 }
 
+fn validate_logits(values: &[f32]) -> Result<(), String> {
+    let expected = CLASSES * SIDE * SIDE;
+    if values.len() != expected {
+        return Err(format!("Unexpected BiSeNet logits length: {}, expected {expected}", values.len()));
+    }
+    if values.iter().any(|value| !value.is_finite()) {
+        return Err("BiSeNet returned non-finite logits; refusing to build a potentially invalid skin mask".into());
+    }
+    Ok(())
+}
+
 fn infer_labels(resized: &image::RgbImage) -> Result<Vec<u8>, String> {
     let mean = [0.485f32, 0.456, 0.406];
     let std = [0.229f32, 0.224, 0.225];
@@ -47,6 +58,10 @@ fn infer_labels(resized: &image::RgbImage) -> Result<Vec<u8>, String> {
     if shape.len() != 4 || shape[0] != 1 || shape[1] != CLASSES as i64 || shape[2] != SIDE as i64 || shape[3] != SIDE as i64 {
         return Err(format!("Unexpected BiSeNet output shape: {shape:?}"));
     }
+    // A NaN/Inf logit can otherwise silently win or lose argmax and turn a
+    // damaged model output into an apparently valid (often empty) skin mask.
+    // Fail closed so the caller can stop protected Heal and report the error.
+    validate_logits(values)?;
     let mut labels = vec![0u8; SIDE * SIDE];
     for i in 0..SIDE * SIDE {
         let mut best_class = 0usize;
@@ -112,6 +127,27 @@ mod tests {
         assert_eq!(SKIN_CLASSES, [1, 10]);
         assert_eq!(SIDE * SIDE, 262_144);
     }
+
+    #[test]
+    fn logits_validation_rejects_wrong_length() {
+        assert!(validate_logits(&[0.0; 8]).unwrap_err().contains("length"));
+    }
+
+    #[test]
+    fn logits_validation_rejects_nan_and_infinity() {
+        let mut logits = vec![0.0; CLASSES * SIDE * SIDE];
+        logits[17] = f32::NAN;
+        assert!(validate_logits(&logits).unwrap_err().contains("non-finite"));
+        logits[17] = f32::INFINITY;
+        assert!(validate_logits(&logits).unwrap_err().contains("non-finite"));
+    }
+
+    #[test]
+    fn logits_validation_accepts_finite_model_output() {
+        let logits = vec![0.0; CLASSES * SIDE * SIDE];
+        assert!(validate_logits(&logits).is_ok());
+    }
+
     #[test]
     fn empty_input_is_rejected_before_model_initialization() {
         let img = Img { w: 0, h: 0, d: Vec::new() };
