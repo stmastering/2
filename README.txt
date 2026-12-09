@@ -2,8 +2,8 @@ Retouch Studio 0.8 — локальная ретушь кожи для Windows 1
 
 Запуск
   1. Распакуйте весь ZIP целиком в одну папку. Все runtime DLL ONNX Runtime должны лежать рядом с RetouchStudio.exe; не переносите EXE отдельно.
-  2. Запустите RetouchStudio.exe. Интерфейс использует OpenGL (Glow) с вертикальной синхронизацией. Запускайте
-     RetouchStudio.exe из распакованной папки.
+  2. Запустите RetouchStudio.exe. Интерфейс использует OpenGL (Glow) с вертикальной
+     синхронизацией.
   3. Если появляется сообщение об ONNX Runtime, установите Microsoft Visual C++ Redistributable x64:
      https://aka.ms/vc14/vc_redist.x64.exe
 
@@ -107,7 +107,8 @@ Retouch Studio 0.8 — локальная ретушь кожи для Windows 1
     tools/sweep_glowlytics.py (оценка внешних моделей).
     ONNX Runtime для Linux: задайте ORT_DYLIB_PATH.
 
-Код: MIT OR Apache-2.0. Лицензии ONNX Runtime и MediaPipe входят в ZIP.
+Код: MIT OR Apache-2.0. Лицензии ONNX Runtime входят в ZIP. Условия распространения
+  весов SCRFD и BiSeNet описаны в FACE-MODELS-LICENSE.txt внутри архива.
 
 Автоматическая сборка Windows x64 (MSVC)
   При установленном Rust stable и Visual Studio C++ Build Tools выполните
