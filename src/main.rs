@@ -335,6 +335,12 @@ impl App {
         self.gen += 1;
         self.orig = None;
         self.res = None;
+        // A mask belongs to the previously selected image. Never keep its
+        // overlay visible while the next image is loading or after a load error.
+        self.mask_tex = None;
+        self.show_mask = false;
+        self.size = (0, 0);
+        self.full_size = (0, 0);
         self.cur = None;
         self.last_change = None;
         self.show_orig = false;
@@ -792,6 +798,21 @@ mod tests {
             top_buttons: Vec::new(),
         };
         (app, ctx)
+    }
+
+    #[test]
+    fn selecting_a_new_photo_clears_the_previous_mask_overlay() {
+        let (mut app, _ctx) = headless(2);
+        app.sel = Some(0);
+        app.show_mask = true;
+        app.size = (640, 480);
+        app.full_size = (1280, 960);
+
+        app.reset_view();
+
+        assert!(!app.show_mask, "старую красную маску нельзя показывать на новом фото");
+        assert_eq!(app.size, (0, 0), "размер старой маски должен сбрасываться");
+        assert_eq!(app.full_size, (0, 0), "размер старого кадра должен сбрасываться");
     }
 
     #[test]
