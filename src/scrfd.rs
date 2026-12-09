@@ -119,10 +119,30 @@ fn crop_img(img: &Img, x0: usize, y0: usize, w: usize, h: usize) -> Img {
     }
     Img { w, h, d }
 }
+fn zoom_starts(len: usize) -> Vec<usize> {
+    if len < 96 { return vec![0]; }
+    let crop = ((len as f32 * 0.90).round() as usize).clamp(96, len);
+    if crop == len { return vec![0]; }
+    vec![0, (len-crop)/2, len-crop]
+}
+
 fn infer(img: &Img) -> Result<Vec<Face>, String> {
     let mut candidates = Vec::new();
     if img.w <= TILE && img.h <= TILE {
         candidates.extend(infer_view(img, 0, 0, img.w)?);
+        // Close-up portraits can occupy most of a modest-resolution frame.
+        // If the full-frame pass finds nothing, retry overlapping 90% crops:
+        // the face becomes slightly larger to SCRFD without changing its model,
+        // score threshold, or keypoint geometry checks.
+        if candidates.is_empty() && img.w >= 160 && img.h >= 160 {
+            let cw = ((img.w as f32 * 0.90).round() as usize).clamp(96, img.w);
+            let ch = ((img.h as f32 * 0.90).round() as usize).clamp(96, img.h);
+            for y in zoom_starts(img.h) {
+                for x in zoom_starts(img.w) {
+                    candidates.extend(infer_view(&crop_img(img, x, y, cw, ch), x, y, img.w)?);
+                }
+            }
+        }
     } else {
         // First inspect the complete composition. This catches large close-up
         // portraits whose face is cut by every individual tile, and gives SCRFD
@@ -154,6 +174,15 @@ fn infer(img: &Img) -> Result<Vec<Face>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn zoom_crops_cover_center_and_edges() {
+        assert_eq!(zoom_starts(600), vec![0, 30, 60]);
+        assert_eq!(zoom_starts(100), vec![0]);
+        let starts = zoom_starts(671);
+        assert_eq!(starts.first(), Some(&0));
+        assert_eq!(starts.last(), Some(&(671-604)));
+    }
+
     #[test]
     fn tiles_cover_image_with_overlap_and_even_spacing() {
         assert_eq!(tile_starts(640), vec![0]);
