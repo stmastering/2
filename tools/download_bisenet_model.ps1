@@ -1,5 +1,5 @@
 $ErrorActionPreference = "Stop"
-$Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$Root = if (Test-Path (Join-Path $PSScriptRoot "RetouchStudio.exe")) { $PSScriptRoot } else { (Resolve-Path (Join-Path $PSScriptRoot "..")).Path }
 $Dir = Join-Path $Root "models"
 New-Item -ItemType Directory -Force -Path $Dir | Out-Null
 $Url = "https://github.com/yakhyo/face-parsing/releases/download/weights/resnet18_v2.onnx"
