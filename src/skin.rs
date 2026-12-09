@@ -206,26 +206,20 @@ pub(crate) fn masks_with_protection(img: &Img, faces: &[Face], soft_all: Plane, 
         return Ok(Masks { soft, raw: m, clean, scale });
     }
 
-    // Combine per-face masks independently. The colour of one face must not
-    // suppress the tone of another face or allow spill outside its region.
-    let lab = to_lab(img);
+    // BiSeNet is the primary facial-skin segmentation: unlike the old
+    // eroded landmark oval, its skin class reaches the hairline/forehead and chin.
+    // MediaPipe Selfie Multiclass remains an optional conservative veto only.
     let mut clean = vec![0f32; n];
     let mut soft = vec![0f32; n];
     for f in &usable {
-        let fr = face::face_region_mask(w, h, f);
-        let seed = nose_seed(w, h, f);
-        let g = face::Geometry::of(f);
-        let sigma = (g.eye_dist * 0.22).max(4.0);
-        let gate = colour_gate(&lab, &fr, &seed, sigma, w, h);
-        let cm: Plane = fr.par_iter().zip(gate.par_iter()).map(|(r, gt)|
-            if *r > 0.5 && *gt > 0.35 { 1.0 } else { 0.0 }).collect();
-        let closed = close(&cm, w, h, 2);
+        let parsed = crate::face_parsing::skin_mask(img, f)?;
         let veto = if protect { Some(crate::semantic::infer(img, f)?) } else { None };
+        let sigma = (face::Geometry::of(f).eye_dist * 0.012).max(1.0);
+        let feathered = blur(&parsed, w, h, sigma);
         clean.par_iter_mut().zip(soft.par_iter_mut()).enumerate().for_each(|(i, (c, s))| {
-            if fr[i] <= 0.0 { return; }
             let keep = veto.as_ref().map_or(1.0, |v| v.at(i, w));
-            *c = (*c).max(closed[i] * fr[i] * smoothstep(0.05, 0.25, gate[i]) * keep);
-            *s = (*s).max(soft_all[i] * fr[i] * smoothstep(0.05, 0.25, gate[i]) * keep);
+            *c = (*c).max(parsed[i] * keep);
+            *s = (*s).max(feathered[i] * keep);
         });
     }
 
