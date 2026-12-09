@@ -1,6 +1,6 @@
 //! Experimental BiSeNet face parsing (19 semantic classes).
 //!
-//! This module is diagnostic only. It never feeds the Heal pipeline or changes
+//! BiSeNet supplies the primary facial-skin mask to Heal; it does not change
 //! SCRFD/MediaPipe detection. The ONNX weights are downloaded separately because
 //! their training dataset carries non-commercial research restrictions.
 use crate::{face::{Face, Geometry}, img::Img};
