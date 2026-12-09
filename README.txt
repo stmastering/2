@@ -139,3 +139,42 @@ RETOUCH_BISENET_MODEL to the BiSeNet ONNX file path before launching the applica
 The application validates file presence and ONNX session/model compatibility during initialization.
 The BiSeNet skin mask uses CelebAMask-HQ classes 1 (skin), 10 (nose), and 14 (neck);
 feature exclusions for eyes, eyebrows and mouth remain applied by the existing pipeline.
+
+
+Experimental defect-size tuning (advanced)
+------------------------------------------
+The calibrated Heal detector keeps its release defaults. For controlled tests,
+the connected-component limits can be overridden before launch:
+  HEAL_MIN_AREA       minimum component area in pixels (default 3)
+  HEAL_MAX_AREA       maximum component area in pixels (default: scale-derived)
+  HEAL_MAX_DIAMETER   maximum component bounding-box diameter (default: scale-derived)
+Values are clamped to safe bounds; maximum area is never lower than minimum area.
+These are diagnostic environment overrides, not recommended everyday presets.
+The optional Glowlytics YOLO source remains disabled by default because evaluation
+on the project's 39 paired images showed substantially lower AP than the calibrated
+native detector. Native Heal remains the primary detector and repair method.
+
+
+Size-aware native defect repair
+-------------------------------
+The experimental precision branch now assigns conservative repair profiles by
+connected-component diameter. Tiny spots use a tighter context radius and retain
+more high-frequency texture; medium spots use the calibrated default profile;
+larger accepted spots use a wider lighting context and softer feather.
+All sizes still use the existing native local-lighting reconstruction. This is
+not yet Telea or MI-GAN, and no unverified model weights or new runtime
+dependencies are included. The stable branch is unchanged.
+
+
+Windows GUI renderer
+--------------------
+The Windows GUI is built with eframe's OpenGL (Glow) renderer only.
+The Direct3D 12 / wgpu backend is not compiled into the GUI build.
+This does not change CPU image processing, SCRFD, BiSeNet, Heal or smoothing.
+For OpenGL stability, use a current graphics driver with OpenGL support.
+
+SCRFD close-up retry
+--------------------
+When the full-frame SCRFD pass finds no face on an image up to 1024 px,
+the detector retries overlapping 90% crops. This is a scale/coverage fallback;
+the SCRFD model, score threshold and landmark geometry filters are unchanged.

@@ -2146,7 +2146,6 @@ dependencies = [
  "ort",
  "rayon",
  "rfd",
- "wgpu",
 ]
 
 [[package]]

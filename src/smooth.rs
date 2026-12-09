@@ -65,4 +65,21 @@ mod tests {
         let out = smooth_skin(&src, &empty, &empty, 1.0, &Ctl::new()).unwrap();
         assert_eq!(src.d, out.d);
     }
+
+    #[test]
+    fn excluded_features_are_pixel_exact() {
+        let src = Img { w: 7, h: 7, d: (0..147).map(|i| ((i * 13 % 97) as f32) / 97.0).collect() };
+        let skin = vec![1.0;49];
+        let mut exclusion = vec![0.0;49];
+        exclusion[24] = 1.0;
+        let out = smooth_skin(&src, &skin, &exclusion, 1.0, &Ctl::new()).unwrap();
+        assert_eq!(&out.d[72..75], &src.d[72..75]);
+    }
+
+    #[test]
+    fn smooth_result_is_finite_and_bounded() {
+        let src = Img { w: 9, h: 9, d: (0..243).map(|i| ((i * 7 % 101) as f32) / 100.0).collect() };
+        let out = smooth_skin(&src, &vec![1.0;81], &vec![0.0;81], 0.65, &Ctl::new()).unwrap();
+        assert!(out.d.iter().all(|v| v.is_finite() && (0.0..=1.0).contains(v)));
+    }
 }
