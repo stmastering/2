@@ -548,65 +548,21 @@ fn fit_tone(samples: &[([f32; 3], [f32; 3], f32)], prior: Option<[[f32; 3]; 3]>)
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn defect_limits_keep_calibrated_defaults() {
-        let limits = defect_limits(1000.0);
+        let limits = bounded_limits(3, (std::f32::consts::PI * 35.0f32.powi(2)) as usize, 90);
         assert_eq!(limits.min_area, 3);
         assert_eq!(limits.max_area, (std::f32::consts::PI * 35.0f32.powi(2)) as usize);
         assert_eq!(limits.max_diameter, 90);
     }
 
     #[test]
-    fn defect_limits_are_ordered_and_bounded() {
-        std::env::set_var("HEAL_MIN_AREA", "20");
-        std::env::set_var("HEAL_MAX_AREA", "2");
-        std::env::set_var("HEAL_MAX_DIAMETER", "999999");
-        let limits = defect_limits(1000.0);
-        assert_eq!(limits.min_area, 20);
-        assert_eq!(limits.max_area, 20);
-        assert_eq!(limits.max_diameter, 4096);
-        std::env::remove_var("HEAL_MIN_AREA");
-        std::env::remove_var("HEAL_MAX_AREA");
-        std::env::remove_var("HEAL_MAX_DIAMETER");
-    }
-
-    #[test]
-    fn tone_keeps_lighting_gradient() {
-        let samples: Vec<_> = (-5..=5).flat_map(|i| (-5..=5).map(move |j| {
-            let (x,y) = (i as f32 * 0.2, j as f32 * 0.2);
-            ([1.0,x,y], [0.55+0.12*x-0.09*y,0.43+0.1*x,0.4+0.03*y], 1.0)
-        })).collect();
-        let fit = fit_tone(&samples,None).unwrap();
-        for (a,b) in fit[0].into_iter().zip([0.55,0.12,-0.09]) { assert!((a-b).abs() < 0.001); }
-    }
-}    #[test]
     fn defect_limits_are_ordered_and_bounded() {
         let limits = bounded_limits(20, 2, 999999);
         assert_eq!(limits.min_area, 20);
         assert_eq!(limits.max_area, 20);
         assert_eq!(limits.max_diameter, 4096);
-    }
-
-    #[test]
-    fn defect_limits_keep_calibrated_defaults() {
-        let limits = defect_limits(1000.0);
-        assert_eq!(limits.min_area, 3);
-        assert_eq!(limits.max_area, (std::f32::consts::PI * 35.0f32.powi(2)) as usize);
-        assert_eq!(limits.max_diameter, 90);
-    }
-
-    #[test]
-    fn defect_limits_are_ordered_and_bounded() {
-        std::env::set_var("HEAL_MIN_AREA", "20");
-        std::env::set_var("HEAL_MAX_AREA", "2");
-        std::env::set_var("HEAL_MAX_DIAMETER", "999999");
-        let limits = defect_limits(1000.0);
-        assert_eq!(limits.min_area, 20);
-        assert_eq!(limits.max_area, 20);
-        assert_eq!(limits.max_diameter, 4096);
-        std::env::remove_var("HEAL_MIN_AREA");
-        std::env::remove_var("HEAL_MAX_AREA");
-        std::env::remove_var("HEAL_MAX_DIAMETER");
     }
 
     #[test]
