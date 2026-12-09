@@ -196,6 +196,9 @@ pub(crate) fn masks_with_protection(img: &Img, faces: &[Face], soft_all: Plane, 
     let mut soft = vec![0f32; n];
     for f in &usable {
         let fr = face::face_region_mask(w, h, f);
+        // Only the Heal candidate/alpha mask is extended toward the mouth and chin.
+        // The clean donor mask and its colour statistics stay inside the conservative face region.
+        let heal_fr = face::heal_region_mask(w, h, f);
         let seed = nose_seed(w, h, f);
         let g = face::Geometry::of(f);
         let sigma = (g.eye_dist * 0.22).max(4.0);
@@ -208,7 +211,7 @@ pub(crate) fn masks_with_protection(img: &Img, faces: &[Face], soft_all: Plane, 
             if fr[i] <= 0.0 { return; }
             let keep = veto.as_ref().map_or(1.0, |v| v.at(i, w));
             *c = (*c).max(closed[i] * fr[i] * smoothstep(0.05, 0.25, gate[i]) * keep);
-            *s = (*s).max(soft_all[i] * fr[i] * smoothstep(0.05, 0.25, gate[i]) * keep);
+            *s = (*s).max(soft_all[i] * heal_fr[i] * smoothstep(0.05, 0.25, gate[i]) * keep);
         });
     }
 
