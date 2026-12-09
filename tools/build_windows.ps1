@@ -55,33 +55,11 @@ try {
         Copy-Item (Join-Path $Root "AUDIT_RU.md") $Stage
         if (Test-Path (Join-Path $Root "TRAINING_REPORT_RU.md")) { Copy-Item (Join-Path $Root "TRAINING_REPORT_RU.md") $Stage }
 
-        # Glowlytics model bundle. Runtime ONNX files and original PyTorch checkpoints are kept separate.
-        $ModelFiles = @(
-            @{ Name = "acne_detector.onnx"; Directory = "models"; Sha256 = "de7b25f3d1e2af69ee18f2b55cb6d93edf3c8dd29662a1c64cf8d903c3fa8526" },
-            @{ Name = "skin_signals.onnx"; Directory = "models"; Sha256 = "fcd60873fe5c4964d38f833b791890ee2a0b6507130890e005520625c872e5c6" },
-            @{ Name = "structure_model.onnx"; Directory = "models/legacy"; Sha256 = "0f6bc1c943e9ef09248c2def6775ae13ea90f1b8b9e7f008b32c1a334f0d25f0" },
-            @{ Name = "hydration_model.onnx"; Directory = "models/legacy"; Sha256 = "0baafe48cf5376bbef56ce82758fcc08d581a4b0bf7ec343ed28d7f79979045f" },
-            @{ Name = "elasticity_model.onnx"; Directory = "models/legacy"; Sha256 = "44815cf377d4f3e798e760f9f77d5f0051dc321cdd665f941c1a5476ed4d217a" },
-            @{ Name = "structure_best.pt"; Directory = "models/pytorch-weights"; Sha256 = "ea7b0bd2387ae4cdbc5ac7843b7a26dfa4621d27ad322aee1a86e893ef167fec" },
-            @{ Name = "hydration_best.pt"; Directory = "models/pytorch-weights"; Sha256 = "54322ce58ed36c54227f6cf62540d003044708f5e3e5c9e86e0878fecbe3113a" },
-            @{ Name = "elasticity_best.pt"; Directory = "models/pytorch-weights"; Sha256 = "621d77effec8ea91b71cfc5526c74670010f6aa14dfce3d094f643822106c9d8" },
-            @{ Name = "skin_signals_best.pt"; Directory = "models/pytorch-weights"; Sha256 = "c6c3be4af15fc5e8c71b4298d4e37161f61a705d8bc2474023b471871ccce7d4" },
-            @{ Name = "acne_detector_best.pt"; Directory = "models/pytorch-weights"; Sha256 = "6302b733236a88702bd093280ceeb93cc318bef2a62bf627e4e86c1a410a0361" },
-            @{ Name = "lesion_yolov8_best.pt"; Directory = "models/pytorch-weights"; Sha256 = "2ed5a07e262564288d1e73a757e1f95544196d59a3edcbfe6260d69d0115fb5e" }
-        )
-        foreach ($Model in $ModelFiles) {
-            $Destination = Join-Path $Stage $Model.Directory
-            New-Item -ItemType Directory -Force -Path $Destination | Out-Null
-            $ModelPath = Join-Path $Destination $Model.Name
-            $ModelUrl = "https://huggingface.co/mufasabrownie/glowlytics-skin-models/resolve/main/$($Model.Name)"
-            Invoke-WebRequest -Uri $ModelUrl -OutFile $ModelPath
-            $ActualHash = (Get-FileHash -LiteralPath $ModelPath -Algorithm SHA256).Hash.ToLowerInvariant()
-            if ($ActualHash -ne $Model.Sha256) {
-                throw "SHA-256 mismatch for $($Model.Name): $ActualHash"
-            }
-        }
-        # Face detectors: SCRFD (InsightFace non-commercial research weights) + MediaPipe Face Landmarker.
+        # Only runtime face models are shipped. Experimental Glowlytics,
+        # legacy ONNX files and training checkpoints are deliberately excluded.
         $FaceModelDir = Join-Path $Stage "models"
+        New-Item -ItemType Directory -Force -Path $FaceModelDir | Out-Null
+        # Face detectors: SCRFD (InsightFace non-commercial research weights) + MediaPipe Face Landmarker.
         $ScrfdPath = Join-Path $FaceModelDir "scrfd_2.5g.onnx"
         Invoke-WebRequest -Uri "https://huggingface.co/WePrompt/buffalo_m/resolve/main/det_2.5g.onnx" -OutFile $ScrfdPath
         $ScrfdHash = (Get-FileHash -LiteralPath $ScrfdPath -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -126,17 +104,6 @@ try {
             "SHA-256: $LandmarkerHash",
             "MediaPipe Tasks C API runtime: official mediapipe 0.10.35 Windows x64 wheel; SHA-256 verified."
         ) | Set-Content -LiteralPath (Join-Path $FaceModelDir "FACE-MODELS-LICENSE.txt") -Encoding utf8
-
-        @(
-            "Glowlytics Skin Analysis Models — bundled for Retouch Studio 0.8",
-            "Source: https://huggingface.co/mufasabrownie/glowlytics-skin-models",
-            "See upstream model card and license before reuse.",
-            "models/acne_detector.onnx: optional YOLOv8 acne detector; app toggle remains experimental.",
-            "models/skin_signals.onnx: unified structure, hydration, sun-damage and elasticity model.",
-            "models/legacy/*.onnx: separate v1 structure, hydration and elasticity models; retained for comparison, not selected by current UI.",
-            "models/pytorch-weights/*.pt: original training checkpoints; not loaded by this Rust/ONNX Runtime application.",
-            "All downloaded files are SHA-256 verified against the supplied archive."
-        ) | Set-Content -LiteralPath (Join-Path $Stage "models\MODEL-BUNDLE.txt") -Encoding utf8
 
         $NugetName = "microsoft.ml.onnxruntime.$OnnxRuntimeVersion.nupkg"
         $NugetUrl = "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/$OnnxRuntimeVersion/$NugetName"
