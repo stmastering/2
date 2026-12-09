@@ -24,9 +24,9 @@ const SEG_WARNING: &str = "Не удалось построить маску BiS
 enum Cmd {
     Load { gen: u64, path: PathBuf },
     Clear,
-    Run { gen: u64, s: f32, protect: bool, acne: bool },
-    Export { path: PathBuf, s: f32, protect: bool, acne: bool },
-    Batch { files: Vec<PathBuf>, dir: PathBuf, s: f32, protect: bool, acne: bool },
+    Run { gen: u64, s: f32, smoothing: f32, protect: bool, acne: bool },
+    Export { path: PathBuf, s: f32, smoothing: f32, protect: bool, acne: bool },
+    Batch { files: Vec<PathBuf>, dir: PathBuf, s: f32, smoothing: f32, protect: bool, acne: bool },
 }
 
 struct Job { cmd: Cmd, ctl: Ctl }
@@ -52,10 +52,12 @@ fn unique(dir: &Path, stem: &str) -> PathBuf {
     p
 }
 
-fn params(s: f32, acne: bool) -> Params {
+fn params(s: f32, smoothing: f32, acne: bool) -> Params {
     let mut p = Params::defaults(Face::empty());
     p.heal.on = true;
     p.heal.s = s;
+    p.smooth.on = smoothing > 0.0;
+    p.smooth.s = smoothing;
     p.db.on = false;
     p.vol.on = false;
     p.acne = acne;
@@ -138,13 +140,13 @@ fn worker(rx: Receiver<Job>, tx: Sender<Ev>, ctx: egui::Context, max_side: u32) 
                 full = Some(rgb);
                 preview = Some(pv);
             }
-            Cmd::Run { gen, s, protect, acne } => {
+            Cmd::Run { gen, s, smoothing, protect, acne } => {
                 let t = Instant::now();
                 let result = (|| {
                     ctl.check()?;
                     prepare_selected(&mut preview, &mut prep, &mut cache, protect);
                     let p = prep.as_ref().ok_or(retouch::Cancelled)?;
-                    let o = pipeline::run(p, &params(s, acne), &mut cache, &ctl)?;
+                    let o = pipeline::run(p, &params(s, smoothing, acne), &mut cache, &ctl)?;
                     Ok::<_, retouch::Cancelled>((o, p.faces.iter().any(Face::has_landmarks), warning(p)))
                 })();
                 match result {
@@ -152,14 +154,14 @@ fn worker(rx: Receiver<Job>, tx: Sender<Ev>, ctx: egui::Context, max_side: u32) 
                     _ => send(Ev::Cancelled { gen }),
                 }
             }
-            Cmd::Export { path, s, protect, acne } => {
+            Cmd::Export { path, s, smoothing, protect, acne } => {
                 let result = (|| {
                     ctl.check().map_err(|_| "Сохранение отменено".to_string())?;
                     let mut rgb = full.as_ref().ok_or("Нет открытого кадра")?.clone();
                     prepare_selected(&mut preview, &mut prep, &mut cache, protect);
                     let p = prep.as_ref().ok_or("Нет открытого кадра")?;
                     if s > 0.0 { if let Some(msg) = warning(p) { return Err(msg.into()); } }
-                    photo::export_heal(&mut rgb, p, s, acne, &mut cache, &ctl).map_err(|_| "Сохранение отменено".to_string())?;
+                    photo::export_heal(&mut rgb, p, s, smoothing, acne, &mut cache, &ctl).map_err(|_| "Сохранение отменено".to_string())?;
                     save_rgb(&path, &rgb)
                 })();
                 match result {
@@ -167,7 +169,7 @@ fn worker(rx: Receiver<Job>, tx: Sender<Ev>, ctx: egui::Context, max_side: u32) 
                     Err(e) => send(Ev::Error(e)),
                 }
             }
-            Cmd::Batch { files, dir, s, protect, acne } => {
+            Cmd::Batch { files, dir, s, smoothing, protect, acne } => {
                 let total = files.len();
                 let mut ok = 0;
                 let mut error = None;
@@ -181,7 +183,7 @@ fn worker(rx: Receiver<Job>, tx: Sender<Ev>, ctx: egui::Context, max_side: u32) 
                         sub.check().map_err(|_| "Отменено".to_string())?;
                         let prepared = Prepared::with_protection(Img::preview(&rgb, max_side), protect);
                         if s > 0.0 { if let Some(msg) = warning(&prepared) { return Err(msg.into()); } }
-                        photo::export_heal(&mut rgb, &prepared, s, acne, &mut Cache::default(), &sub).map_err(|_| "Отменено".to_string())?;
+                        photo::export_heal(&mut rgb, &prepared, s, smoothing, acne, &mut Cache::default(), &sub).map_err(|_| "Отменено".to_string())?;
                         save_rgb(&unique(&dir, &stem), &rgb)
                     })();
                     match result {
@@ -211,6 +213,7 @@ struct App {
     items: Vec<Item>,
     sel: Option<usize>,
     strength: f32,
+    smoothing: f32,
     healed: bool,
     protect: bool,
     /// второй источник кандидатов (внешний детектор), доступен если есть модель
@@ -283,7 +286,7 @@ impl App {
         let max_side = gpu_limit.min(photo::ANALYSIS_SIDE);
         std::thread::spawn(move || worker(wrx, wtx, ctx, max_side));
         let mut app = App {
-            tx, thumbs, rx, ctl: Ctl::new(), items: vec![], sel: None, strength: 0.45, healed: false, protect: true, acne: false, gen: 0, busy: false, writing: false, last_change: None,
+            tx, thumbs, rx, ctl: Ctl::new(), items: vec![], sel: None, strength: 0.45, smoothing: 0.0, healed: false, protect: true, acne: false, gen: 0, busy: false, writing: false, last_change: None,
             orig: None, res: None, mask_tex: None, show_mask: false, mask_opacity: 0.68, size: (0, 0), full_size: (0, 0), status: "Нет выбранного файла".into(), show_orig: false, zoom: 1.0,
             pan: egui::Vec2::ZERO, fit: true, cur: None,
             #[cfg(test)]
@@ -360,7 +363,7 @@ impl App {
         if self.orig.is_none() || !self.healed || self.writing { return; }
         self.gen += 1;
         self.show_orig = false;
-        self.start(Cmd::Run { gen: self.gen, s: self.strength, protect: self.protect, acne: self.acne });
+        self.start(Cmd::Run { gen: self.gen, s: self.strength, smoothing: self.smoothing, protect: self.protect, acne: self.acne });
     }
     fn save_current(&mut self) {
         let Some(src) = self.cur.clone() else { return };
@@ -533,6 +536,10 @@ impl App {
                     let r = ui.add_enabled(loaded && !self.writing, egui::Slider::new(&mut self.strength, 0.0..=1.0).show_value(false));
                     if r.changed() { self.last_change = Some(Instant::now()); }
                     ui.label(RichText::new(format!("{:.0}%", self.strength * 100.0)).size(14.0));
+                    ui.label(RichText::new("Разглаживание кожи · чувствительность").size(13.0).color(MUTED));
+                    let sr = ui.add_enabled(loaded && !self.writing, egui::Slider::new(&mut self.smoothing, 0.0..=1.0).show_value(false));
+                    if sr.changed() { self.last_change = Some(Instant::now()); }
+                    ui.label(RichText::new(format!("{:.0}%", self.smoothing * 100.0)).size(13.0));
                     if button(ui, "Сохранить", false, loaded && !self.busy).clicked() {
                         self.save_current();
                     }
@@ -773,6 +780,7 @@ mod tests {
                 .collect(),
             sel: None,
             strength: 0.45,
+            smoothing: 0.0,
             mask_opacity: 0.68,
             healed: false,
             protect: false,
