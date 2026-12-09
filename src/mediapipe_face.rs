@@ -14,8 +14,18 @@ fn task_path()->Result<std::path::PathBuf,String>{
 
 fn init()->Result<Mutex<FaceLandmarker>,String>{
     let exe=std::env::current_exe().map_err(|e|e.to_string())?;
-    let dll=exe.parent().ok_or("executable has no parent directory")?.join("libmediapipe.dll");
-    if dll.is_file(){std::env::set_var("MEDIAPIPE_LIB",&dll);}
+    let app_dir=exe.parent().ok_or("executable has no parent directory")?;
+    let bundled=app_dir.join("libmediapipe.dll");
+    let configured=std::env::var_os("MEDIAPIPE_LIB").map(std::path::PathBuf::from);
+    let dll=configured.filter(|p|p.is_file()).or_else(||bundled.is_file().then_some(bundled.clone()));
+    let dll=match dll {
+        Some(path)=>path,
+        None=>return Err(format!(
+            "MediaPipe runtime DLL not found. Expected next to the application: {}. Extract the complete Windows ZIP (do not copy only the EXE), or set MEDIAPIPE_LIB to the full DLL path.",
+            bundled.display()
+        )),
+    };
+    std::env::set_var("MEDIAPIPE_LIB",&dll);
     let path=task_path()?;
     let task=FaceLandmarker::builder(ModelSource::path(path))
         .min_face_detection_confidence(Confidence::new(0.55).map_err(|e|e.to_string())?)
