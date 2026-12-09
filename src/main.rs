@@ -371,7 +371,7 @@ impl App {
         let Some(dest) = pick_save_path(&src, &stem) else { return };
         self.writing = true;
         self.status = "Сохранение в полном разрешении…".into();
-        self.start(Cmd::Export { path: dest, s: self.strength, protect: self.protect, acne: self.acne });
+        self.start(Cmd::Export { path: dest, s: self.strength, smoothing: self.smoothing, protect: self.protect, acne: self.acne });
     }
     fn batch(&mut self) {
         if self.items.is_empty() {
