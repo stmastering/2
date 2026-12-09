@@ -2,8 +2,8 @@ Retouch Studio 0.8 — локальная ретушь кожи для Windows 1
 
 Запуск
   1. Распакуйте весь ZIP целиком в одну папку. Все runtime DLL ONNX Runtime должны лежать рядом с RetouchStudio.exe; не переносите EXE отдельно.
-  2. Запустите RetouchStudio.exe. Интерфейс использует OpenGL (Glow) с вертикальной
-     синхронизацией.
+  2. Запустите RetouchStudio.exe. Графический движок Glow/OpenGL встроен в EXE;
+     отдельный файл запуска не требуется.
   3. Если появляется сообщение об ONNX Runtime, установите Microsoft Visual C++ Redistributable x64:
      https://aka.ms/vc14/vc_redist.x64.exe
 
@@ -57,8 +57,6 @@ Retouch Studio 0.8 — локальная ретушь кожи для Windows 1
          SHA-256: de7b25f3d1e2af69ee18f2b55cb6d93edf3c8dd29662a1c64cf8d903c3fa8526
       2. В окне появится флажок «Второй детектор пятен (Glowlytics, эксперимент)».
          По умолчанию он выключен.
-    В CLI то же самое — переменной окружения RETOUCH_ACNE=1,
-    путь к модели — RETOUCH_ACNE_MODEL.
 
 Что изменилось в 0.6.2 Preview
   • Обновлены встроенные веса детектора Heal. Из 22 выровненных пар «до/после»
@@ -114,8 +112,8 @@ Retouch Studio 0.8 — локальная ретушь кожи для Windows 1
   При установленном Rust stable и Visual Studio C++ Build Tools выполните
   в PowerShell из корня проекта:
     .\tools\build_windows.ps1 -OutputDirectory dist
-  Скрипт запускает тесты ядра, собирает GUI и CLI, добавляет ONNX Runtime DLL
-  и создаёт ZIP в dist. Также доступна сборка через GitHub Actions:
+  Скрипт запускает тесты ядра и GUI, собирает только RetouchStudio.exe,
+  добавляет необходимые модели и ONNX Runtime DLL и создаёт ZIP в dist. Также доступна сборка через GitHub Actions:
   .github/workflows/windows-build.yml (автоматически при push в рабочую ветку и при PR в main).
   Техническая оценка внешних моделей aoguai и ограничения их подключения:
   AOGUAI_INTEGRATION_RU.md.
