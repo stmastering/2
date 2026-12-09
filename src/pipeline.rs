@@ -17,6 +17,7 @@ pub struct Params {
     pub heal: Stage,
     pub db: Stage,
     pub vol: Stage,
+    pub smooth: Stage,
     pub face: Face,
     /// второй источник кандидатов (внешний детектор), по умолчанию выключен
     pub acne: bool,
@@ -28,6 +29,7 @@ impl Params {
             heal: Stage { on: true, s: 0.45 },
             db: Stage { on: false, s: 0.5 },
             vol: Stage { on: false, s: 0.45 },
+            smooth: Stage { on: false, s: 0.45 },
             face,
             acne: false,
         }
@@ -117,7 +119,7 @@ struct Entry {
 
 #[derive(Default)]
 pub struct Cache {
-    e: [Entry; 3],
+    e: [Entry; 4],
 }
 
 pub struct Out {
@@ -158,7 +160,7 @@ pub fn run(p: &Prepared, par: &Params, cache: &mut Cache, ctl: &Ctl) -> Result<O
     } else {
         Vec::new()
     };
-    let stages = [(par.heal, 1u8), (par.db, 2u8), (par.vol, 3u8)];
+    let stages = [(par.heal, 1u8), (par.db, 2u8), (par.vol, 3u8), (par.smooth, 4u8)];
     for (i, (st, tag)) in stages.iter().enumerate() {
         ctl.check()?;
         if !st.on {
@@ -214,10 +216,13 @@ pub fn run(p: &Prepared, par: &Params, cache: &mut Cache, ctl: &Ctl) -> Result<O
                 layer = Some(l);
                 cur = Arc::new(r.img);
             }
-            _ => {
+            3 => {
                 let fallback = p.face();
                 let faces = if p.faces.is_empty() { std::slice::from_ref(&fallback) } else { p.faces.as_slice() };
                 cur = Arc::new(volumes::volumes_multi(&cur, &p.skin, p.scale, faces, st.s, &sub)?);
+            }
+            _ => {
+                cur = Arc::new(crate::smooth::smooth_skin(&cur, &p.skin, &p.exclusion, st.s, &sub)?);
             }
         }
         ent.img = Some(cur.clone());
