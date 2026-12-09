@@ -23,6 +23,11 @@ foreach ($tool in @("cargo", "rustup")) {
 
 Push-Location $Root
 try {
+    # Regenerate the dependency lock for the selected feature graph (OpenGL-only).
+    # Cargo.toml is the source of truth; the previous lock included the removed wgpu backend.
+    cargo generate-lockfile
+    if ($LASTEXITCODE -ne 0) { throw "Cargo lockfile generation failed ($LASTEXITCODE)" }
+
     rustup target add $Target
     if ($LASTEXITCODE -ne 0) { throw "rustup target add failed ($LASTEXITCODE)" }
 
