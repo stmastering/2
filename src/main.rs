@@ -35,7 +35,7 @@ type ThumbJob = (PathBuf, Arc<AtomicBool>);
 enum Ev {
     Thumb { path: PathBuf, w: usize, h: usize, rgba: Vec<u8> },
     Loaded { gen: u64, path: PathBuf, w: usize, h: usize, fw: u32, fh: u32, rgba: Vec<u8> },
-    Result { gen: u64, rgba: Vec<u8>, mask_rgba: Option<Vec<u8>>, candidate_rgba: Option<Vec<u8>>, defects: usize, ms: u128, face_found: bool, warning: Option<String> },
+    Result { gen: u64, rgba: Vec<u8>, mask_rgba: Option<Vec<u8>>, defects: usize, ms: u128, face_found: bool, warning: Option<String> },
     Cancelled { gen: u64 },
     LoadError { gen: u64, message: String },
     Done(String),
@@ -150,7 +150,7 @@ fn worker(rx: Receiver<Job>, tx: Sender<Ev>, ctx: egui::Context, max_side: u32) 
                     Ok::<_, retouch::Cancelled>((o, p.faces.iter().any(Face::has_landmarks), warning(p)))
                 })();
                 match result {
-                    Ok((o, face_found, warning)) if ctl.check().is_ok() => send(Ev::Result { gen, rgba: o.img.to_rgba8(), mask_rgba: o.heal_mask.as_ref().map(|m| { let mut px = Vec::with_capacity(m.len() * 4); for &a in m.iter() { px.extend_from_slice(&[255, 54, 38, (a.clamp(0.0, 1.0) * 170.0) as u8]); } px }), candidate_rgba: o.candidate_mask.as_ref().map(|m| { let mut px = Vec::with_capacity(m.len() * 4); for &a in m.iter() { px.extend_from_slice(&[40, 210, 235, if a > 0.5 { 210 } else { 0 }]); } px }), defects: o.defects, ms: t.elapsed().as_millis(), face_found, warning }),
+                    Ok((o, face_found, warning)) if ctl.check().is_ok() => send(Ev::Result { gen, rgba: o.img.to_rgba8(), mask_rgba: o.heal_mask.as_ref().map(|m| { let mut px = Vec::with_capacity(m.len() * 4); for &a in m.iter() { px.extend_from_slice(&[255, 54, 38, (a.clamp(0.0, 1.0) * 170.0) as u8]); } px }), defects: o.defects, ms: t.elapsed().as_millis(), face_found, warning }),
                     _ => send(Ev::Cancelled { gen }),
                 }
             }
@@ -225,9 +225,7 @@ struct App {
     orig: Option<egui::TextureHandle>,
     res: Option<egui::TextureHandle>,
     mask_tex: Option<egui::TextureHandle>,
-    candidate_tex: Option<egui::TextureHandle>,
-    show_candidates: bool,
-    show_mask: bool,
+        show_mask: bool,
     mask_opacity: f32,
     size: (usize, usize),
     full_size: (u32, u32),
@@ -288,8 +286,8 @@ impl App {
         let max_side = gpu_limit.min(photo::ANALYSIS_SIDE);
         std::thread::spawn(move || worker(wrx, wtx, ctx, max_side));
         let mut app = App {
-            tx, thumbs, rx, ctl: Ctl::new(), items: vec![], sel: None, strength: 0.45, smoothing: 0.0, healed: false, protect: true, acne: false, gen: 0, busy: false, writing: false, last_change: None,
-            orig: None, res: None, mask_tex: None, candidate_tex: None, show_candidates: false, show_mask: false, mask_opacity: 0.68, size: (0, 0), full_size: (0, 0), status: "Нет выбранного файла".into(), show_orig: false, zoom: 1.0,
+            tx, thumbs, rx, ctl: Ctl::new(), items: vec![], sel: None, strength: 0.55, smoothing: 0.0, healed: false, protect: true, acne: false, gen: 0, busy: false, writing: false, last_change: None,
+            orig: None, res: None, mask_tex: None, show_mask: false, mask_opacity: 0.68, size: (0, 0), full_size: (0, 0), status: "Нет выбранного файла".into(), show_orig: false, zoom: 1.0,
             pan: egui::Vec2::ZERO, fit: true, cur: None,
             #[cfg(test)]
             close_rects: Vec::new(),
@@ -342,9 +340,7 @@ impl App {
         // A mask belongs to the previously selected image. Never keep its
         // overlay visible while the next image is loading or after a load error.
         self.mask_tex = None;
-        self.candidate_tex = None;
-        self.show_candidates = false;
-        self.show_mask = false;
+                self.show_mask = false;
         self.size = (0, 0);
         self.full_size = (0, 0);
         self.cur = None;
@@ -460,7 +456,6 @@ impl App {
                     if gen == self.gen {
                         self.res = Some(tex(ctx, "res", self.size.0, self.size.1, &rgba));
                         self.mask_tex = mask_rgba.map(|pixels| tex(ctx, "heal-mask", self.size.0, self.size.1, &pixels));
-                        self.candidate_tex = candidate_rgba.map(|pixels| tex(ctx, "candidate-mask", self.size.0, self.size.1, &pixels));
                         self.busy = false;
                         self.status = if let Some(message) = warning { message.into() } else if face_found { if defects == 0 { format!("Лицо обнаружено · пятна не найдены · {:.1} с{}", ms as f32 / 1000.0, if self.protect { " · маска BiSeNet · защита маски" } else { "" }) } else { format!("Исправлено пятен: {defects} · {:.1} с{}", ms as f32 / 1000.0, if self.protect { " · защита маски" } else { "" }) } } else if self.protect { "Лицо не обнаружено — Heal пропущен".into() } else { format!("Лицо не обнаружено · обработка по маске кожи · пятен: {defects}").into() };
                     }
@@ -528,7 +523,6 @@ impl App {
                         self.show_orig = !self.show_orig;
                     }
                     if button(ui, "Маска Heal", self.show_mask, loaded && self.mask_tex.is_some()).on_hover_text("Показать точную область и мягкие края коррекции Heal").clicked() { self.show_mask = !self.show_mask; }
-                    if button(ui, "Кандидаты", self.show_candidates, loaded && self.candidate_tex.is_some()).on_hover_text("Показать исходные области дефектов до растушёвки").clicked() { self.show_candidates = !self.show_candidates; }
                     if self.show_mask {
                         ui.spacing_mut().slider_width = 62.0;
                         ui.add(egui::Slider::new(&mut self.mask_opacity, 0.10..=1.0).show_value(false).text("Прозрачность"));
@@ -673,7 +667,6 @@ impl App {
                 let t = if self.show_orig { orig } else { self.res.as_ref().unwrap_or(orig) };
                 ui.painter_at(canvas).image(t.id(), r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
                 if self.show_mask { if let Some(mask) = &self.mask_tex { ui.painter_at(canvas).image(mask.id(), r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::from_white_alpha((self.mask_opacity.clamp(0.0, 1.0) * 255.0) as u8)); } }
-                if self.show_candidates { if let Some(mask) = &self.candidate_tex { ui.painter_at(canvas).image(mask.id(), r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE); } }
             } else {
                 painter.text(rect.center() - egui::vec2(0.0, 150.0), egui::Align2::CENTER_CENTER, "Простая ретушь. Ничего лишнего.", egui::FontId::proportional(26.0), Color32::WHITE);
                 painter.text(rect.center() - egui::vec2(0.0, 95.0), egui::Align2::CENTER_CENTER, "Откройте JPEG, PNG или TIFF либо перетащите файлы в окно.\nАвтоматическая ретушь убирает воспалённые пятна и сохраняет текстуру кожи.", egui::FontId::proportional(17.0), MUTED);
@@ -799,9 +792,7 @@ mod tests {
             orig: None,
             res: None,
             mask_tex: None,
-            candidate_tex: None,
-            show_candidates: false,
-            show_mask: false,
+                        show_mask: false,
             size: (0, 0),
             full_size: (0, 0),
             status: "Нет выбранного файла".into(),
