@@ -1347,16 +1347,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "mediapipe"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "216fbdabdc8dbe3750a4dfa2f48843b218638b1d1356f6d5ca562ca15f8dc6ff"
-dependencies = [
- "libloading 0.8.9",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "memchr"
 version = "2.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
