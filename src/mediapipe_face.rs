@@ -43,10 +43,12 @@ pub fn runtime_error() -> Option<String> {
 }
 
 pub fn detect(img:&Img)->Result<Vec<Face>,String>{
-    
+    // Initialise FaceLandmarker first: Image::from_rgb() itself calls the
+    // native MediaPipe loader. MEDIAPIPE_LIB must be set before either API
+    // touches the native library, otherwise the crate falls back to its cache.
+    let mut task=TASK.get_or_init(init).as_ref().map_err(Clone::clone)?.lock().map_err(|e|e.to_string())?;
     let rgb=img.to_rgb8();
     let image=Image::from_rgb(Size{width:img.w as u32,height:img.h as u32},rgb.as_raw()).map_err(|e|e.to_string())?;
-    let mut task=TASK.get_or_init(init).as_ref().map_err(Clone::clone)?.lock().map_err(|e|e.to_string())?;
     let result=task.detect(&image).map_err(|e|e.to_string())?;
     let mut faces=Vec::new();
     for mesh in result.landmarks {
