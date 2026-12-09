@@ -300,4 +300,23 @@ mod tests {
         let s = robust_scale(&v, 10.0);
         assert!(s < 5.0, "разброс должен быть устойчивым: {s}");
     }
+
+    #[test]
+    fn expanded_heal_mask_is_active_outside_donor_mask() {
+        let (w, h) = (200usize, 240usize);
+        let img = Img { w, h, d: vec![0.85, 0.68, 0.58].repeat(w * h) };
+        let lm = [[120.0, 50.0], [40.0, 50.0], [80.0, 90.0], [100.0, 130.0], [60.0, 130.0]];
+        let face = Face::from_landmarks(lm, 0.9, w);
+        let faces = [face];
+        let all_skin = vec![1.0; w * h];
+        let raw = vec![1.0; w * h];
+        let masks = masks_with_protection(&img, &faces, all_skin, raw, 100.0, false).unwrap();
+        let chin = 205 * w + 80;
+        let mouth = 130 * w + 80;
+        let eye = 50 * w + 40;
+        assert!(masks.soft[chin] > 0.5, "Heal candidate mask should extend to lower chin");
+        assert!(masks.clean[chin] < 0.5, "expanded area must not become a donor");
+        assert!(masks.soft[mouth] < 0.5, "mouth must stay protected");
+        assert!(masks.soft[eye] < 0.5, "eye must stay protected");
+    }
 }
