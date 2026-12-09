@@ -164,3 +164,17 @@ larger accepted spots use a wider lighting context and softer feather.
 All sizes still use the existing native local-lighting reconstruction. This is
 not yet Telea or MI-GAN, and no unverified model weights or new runtime
 dependencies are included. The stable branch is unchanged.
+
+
+Windows GUI renderer
+--------------------
+The Windows GUI is built with eframe's OpenGL (Glow) renderer only.
+The Direct3D 12 / wgpu backend is not compiled into the GUI build.
+This does not change CPU image processing, SCRFD, BiSeNet, Heal or smoothing.
+For OpenGL stability, use a current graphics driver with OpenGL support.
+
+SCRFD close-up retry
+--------------------
+When the full-frame SCRFD pass finds no face on an image up to 1024 px,
+the detector retries overlapping 90% crops. This is a scale/coverage fallback;
+the SCRFD model, score threshold and landmark geometry filters are unchanged.
