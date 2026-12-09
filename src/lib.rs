@@ -12,6 +12,7 @@ pub mod pipeline;
 pub mod redness;
 pub mod photo;
 pub mod skin;
+pub mod smooth;
 pub mod volumes;
 pub mod scrfd;
 pub mod ort_runtime;
