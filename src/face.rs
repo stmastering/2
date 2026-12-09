@@ -46,6 +46,19 @@ impl Face {
         self.score > 0.0 && self.landmarks[LM_NOSE][1] > 0.0
     }
 
+    /// Build a SCRFD face from its detector bounding box and five keypoints.
+    /// Bounding-box dimensions are stored in the existing normalized geometry fields.
+    pub fn from_detection(bounds: [f32; 4], lm: [[f32; 2]; 5], score: f32, w: usize) -> Face {
+        let mut face = Self::from_landmarks(lm, score, w);
+        let bw = (bounds[2] - bounds[0]).max(8.0);
+        let bh = (bounds[3] - bounds[1]).max(8.0);
+        face.cx = (bounds[0] + bounds[2]) * 0.5 / w as f32;
+        face.cy = (bounds[1] + bounds[3]) * 0.5 / w as f32;
+        face.fw = bw / w as f32;
+        face.fh = bh / w as f32;
+        face
+    }
+
     /// Собрать лицо из точек: центр, ширина и высота в долях кадра.
     pub fn from_landmarks(lm: [[f32; 2]; 5], score: f32, w: usize) -> Face {
         let g = Geometry::of_points(&lm);
