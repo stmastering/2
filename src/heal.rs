@@ -25,6 +25,30 @@ fn pass_count() -> usize {
     std::env::var("HEAL_PASSES").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(1).clamp(1, 4)
 }
 
+/// Runtime bounds for connected defect components. Defaults preserve the calibrated
+/// detector; overrides are intended for controlled evaluation, not user presets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct DefectLimits {
+    min_area: usize,
+    max_area: usize,
+    max_diameter: i32,
+}
+
+fn defect_limits(scale: f32) -> DefectLimits {
+    let env_usize = |key: &str, default: usize| {
+        std::env::var(key).ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(default)
+    };
+    let env_i32 = |key: &str, default: i32| {
+        std::env::var(key).ok().and_then(|v| v.parse::<i32>().ok()).unwrap_or(default)
+    };
+    let default_max_area = (std::f32::consts::PI * (0.035 * scale).powi(2)) as usize;
+    let default_max_diameter = (0.09 * scale) as i32;
+    let min_area = env_usize("HEAL_MIN_AREA", 3).clamp(1, 4096);
+    let max_area = env_usize("HEAL_MAX_AREA", default_max_area).clamp(min_area, 1_000_000);
+    let max_diameter = env_i32("HEAL_MAX_DIAMETER", default_max_diameter).clamp(1, 4096);
+    DefectLimits { min_area, max_area, max_diameter }
+}
+
 /// Проверка «эталона кожи»: маска реальной кожи (1.0 — подходит).
 /// Если маски нет (лицо не найдено), берётся обычная маска кожи.
 fn base_mask<'a>(clean: &'a [f32], skin: &'a [f32]) -> &'a [f32] {
@@ -256,8 +280,9 @@ fn heal_pass(
         let s = integ[y1 * iw + x1] - integ[y0 * iw + x1] - integ[y1 * iw + x0] + integ[y0 * iw + x0];
         (s, ((x1 - x0) * (y1 - y0)) as f64)
     };
-    let amax = (std::f32::consts::PI * (0.035 * scale).powi(2)) as usize;
-    let dmax = (0.09 * scale) as i32;
+    let limits = defect_limits(scale);
+    let amax = limits.max_area;
+    let dmax = limits.max_diameter;
     let cap = (amax as f32 * 1.6) as usize;
     let mut visited = vec![false; n];
     let mut comps: Vec<Comp> = Vec::new();
@@ -323,7 +348,7 @@ fn heal_pass(
         } else {
             true
         };
-        let reason = if area < 3 {
+        let reason = if area < limits.min_area {
             "small"
         } else if area > amax {
             "big"
@@ -513,6 +538,28 @@ fn fit_tone(samples: &[([f32; 3], [f32; 3], f32)], prior: Option<[[f32; 3]; 3]>)
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn defect_limits_keep_calibrated_defaults() {
+        let limits = defect_limits(1000.0);
+        assert_eq!(limits.min_area, 3);
+        assert_eq!(limits.max_area, (std::f32::consts::PI * 35.0f32.powi(2)) as usize);
+        assert_eq!(limits.max_diameter, 90);
+    }
+
+    #[test]
+    fn defect_limits_are_ordered_and_bounded() {
+        std::env::set_var("HEAL_MIN_AREA", "20");
+        std::env::set_var("HEAL_MAX_AREA", "2");
+        std::env::set_var("HEAL_MAX_DIAMETER", "999999");
+        let limits = defect_limits(1000.0);
+        assert_eq!(limits.min_area, 20);
+        assert_eq!(limits.max_area, 20);
+        assert_eq!(limits.max_diameter, 4096);
+        std::env::remove_var("HEAL_MIN_AREA");
+        std::env::remove_var("HEAL_MAX_AREA");
+        std::env::remove_var("HEAL_MAX_DIAMETER");
+    }
+
     #[test]
     fn tone_keeps_lighting_gradient() {
         let samples: Vec<_> = (-5..=5).flat_map(|i| (-5..=5).map(move |j| {
