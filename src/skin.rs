@@ -208,14 +208,25 @@ pub(crate) fn masks_with_protection(img: &Img, faces: &[Face], soft_all: Plane, 
         let closed = close(&cm, w, h, 2);
         let veto = if protect { Some(crate::semantic::infer(img, f)?) } else { None };
         clean.par_iter_mut().zip(soft.par_iter_mut()).enumerate().for_each(|(i, (c, s))| {
-            if fr[i] <= 0.0 { return; }
+            if fr[i] <= 0.0 && heal_fr[i] <= 0.0 { return; }
             let keep = veto.as_ref().map_or(1.0, |v| v.at(i, w));
-            *c = (*c).max(closed[i] * fr[i] * smoothstep(0.05, 0.25, gate[i]) * keep);
-            *s = (*s).max(soft_all[i] * heal_fr[i] * smoothstep(0.05, 0.25, gate[i]) * keep);
+            if fr[i] > 0.0 {
+                *c = (*c).max(closed[i] * fr[i] * smoothstep(0.05, 0.25, gate[i]) * keep);
+            }
+            if heal_fr[i] > 0.0 {
+                *s = (*s).max(soft_all[i] * heal_fr[i] * smoothstep(0.05, 0.25, gate[i]) * keep);
+            }
         });
     }
 
-    Ok(Masks { soft, raw: m, clean, scale })
+    // In a group portrait, the full-frame skin area grows with the number of faces.
+    // Heal's multi-scale filters must follow a typical face, not the sum of all faces.
+    let heal_scale = if usable.len() > 1 {
+        scale / (usable.len() as f32).sqrt()
+    } else {
+        scale
+    };
+    Ok(Masks { soft, raw: m, clean, scale: heal_scale })
 }
 
 /// Морфологическое закрытие маски (закрыть дырки).
