@@ -156,11 +156,28 @@ pub fn masks_from(img: &Img, faces: &[Face], soft_all: Plane, m: Plane, scale: f
     masks_with_protection(img, faces, soft_all, m, scale, false).expect("protection disabled")
 }
 
+fn heal_scale_for_faces(scale: f32, faces: &[&Face]) -> f32 {
+    if faces.len() <= 1 { return scale; }
+    let mut eye_sizes: Vec<f32> = faces.iter().map(|f| face::Geometry::of(f).eye_dist).collect();
+    eye_sizes.sort_by(|a, b| a.total_cmp(b));
+    // Use a lower-quartile face size so large foreground faces do not set
+    // lesion scales so coarsely that spots on smaller group members disappear.
+    let q1 = eye_sizes[(eye_sizes.len() - 1) / 4];
+    (scale / (faces.len() as f32).sqrt()).min(q1 * 1.7).max(8.0)
+}
+
 pub(crate) fn masks_with_protection(img: &Img, faces: &[Face], soft_all: Plane, m: Plane,
                                    scale: f32, protect: bool) -> Result<Masks, String> {
     let (w, h) = (img.w, img.h);
     let n = w * h;
     let usable: Vec<&Face> = faces.iter().filter(|f| f.has_landmarks()).collect();
+    // With face protection enabled, never fall back to a frame-wide colour mask:
+    // a missed face must produce no retouch rather than accidentally selecting
+    // skin-toned background objects or scenery.
+    if usable.is_empty() && protect {
+        let empty = vec![0.0; n];
+        return Ok(Masks { soft: empty.clone(), raw: empty.clone(), clean: empty, scale });
+    }
     if usable.is_empty() {
         // Лица не нашли, но «эталоны кожи» всё равно нужны: опорный тон берём
         // по медиане всей кожи кадра (устойчиво к пирсингу, губам, волосам),
@@ -212,7 +229,8 @@ pub(crate) fn masks_with_protection(img: &Img, faces: &[Face], soft_all: Plane, 
         });
     }
 
-    Ok(Masks { soft, raw: m, clean, scale })
+    let heal_scale = heal_scale_for_faces(scale, &usable);
+    Ok(Masks { soft, raw: m, clean, scale: heal_scale })
 }
 
 /// Морфологическое закрытие маски (закрыть дырки).
@@ -266,6 +284,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn protected_mode_does_not_fall_back_to_frame_wide_skin_mask() {
+        let (w, h) = (32usize, 24usize);
+        let img = Img { w, h, d: vec![0.75; w * h * 3] };
+        let all = vec![1.0; w * h];
+        let masks = masks_with_protection(&img, &[], all.clone(), all, 10.0, true)
+            .expect("no face should be a safe no-op, not an error");
+        assert!(masks.soft.iter().all(|&v| v == 0.0));
+        assert!(masks.raw.iter().all(|&v| v == 0.0));
+        assert!(masks.clean.iter().all(|&v| v == 0.0));
+    }
+
+    #[test]
     fn lab_of_skin_is_plausible() {
         let (l, a, b) = srgb_to_lab(0.85, 0.68, 0.58);
         assert!(l > 60.0 && l < 95.0, "L = {l}");
@@ -285,5 +315,16 @@ mod tests {
         let v = vec![10.0, 10.0, 10.0, 10.0, 10.0, 200.0];
         let s = robust_scale(&v, 10.0);
         assert!(s < 5.0, "разброс должен быть устойчивым: {s}");
+    }
+
+    #[test]
+    fn group_heal_scale_tracks_smaller_faces() {
+        let large = Face::from_landmarks([[240.,80.],[160.,80.],[200.,120.],[220.,160.],[180.,160.]],0.9,500);
+        let small_a = Face::from_landmarks([[70.,40.],[50.,40.],[60.,50.],[66.,60.],[54.,60.]],0.9,500);
+        let small_b = Face::from_landmarks([[140.,40.],[120.,40.],[130.,50.],[136.,60.],[124.,60.]],0.9,500);
+        let small_c = Face::from_landmarks([[210.,40.],[190.,40.],[200.,50.],[206.,60.],[194.,60.]],0.9,500);
+        let faces = [&large, &small_a, &small_b, &small_c];
+        let scale = heal_scale_for_faces(900.0, &faces);
+        assert!(scale < 100.0, "small group faces must not inherit full-frame lesion scale: {scale}");
     }
 }

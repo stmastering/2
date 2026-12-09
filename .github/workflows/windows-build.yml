@@ -8,6 +8,7 @@ on:
   push:
     branches:
       - main
+      - feature/mesh-contour-skin-mask
     paths:
       - ".github/workflows/windows-build.yml"
       - "Cargo.toml"

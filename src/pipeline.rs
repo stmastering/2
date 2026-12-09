@@ -47,6 +47,8 @@ pub struct Prepared {
     pub scale: f32,
     pub protection_error: Option<String>,
     pub protection_enabled: bool,
+    /// Errors from the face detectors, retained for visible diagnostics.
+    pub detector_errors: Vec<String>,
     /// найденные лица (с опорными точками)
     pub faces: Arc<Vec<Face>>,
 }
@@ -64,7 +66,49 @@ impl Prepared {
         // 1. цветовая маска кожи по всему кадру
         let (soft_all, raw, scale) = crate::skin::skin_mask(&img);
         // 2. лицо: по нему строятся зоны-исключения (глаза, брови, рот)
-        let faces = crate::yunet::detect(&img);
+        let mut detector_errors = Vec::new();
+        let scrfd = crate::scrfd::detect(&img).unwrap_or_else(|e| {
+            detector_errors.push(format!("SCRFD: {e}"));
+            Vec::new()
+        });
+        let dense = crate::mediapipe_face::detect(&img).unwrap_or_else(|e| {
+            detector_errors.push(format!("MediaPipe Face Landmarker: {e}"));
+            Vec::new()
+        });
+        // SCRFD provides robust face proposals; MediaPipe supplies the dense
+        // geometry. If SCRFD is unavailable or finds nothing, use MediaPipe
+        // directly rather than falling back to a second detector.
+        let faces = if scrfd.is_empty() {
+            dense
+        } else {
+            // Greedy one-to-one assignment: one MediaPipe mesh must not be
+            // reused for two nearby SCRFD boxes in a crowded group photo.
+            let mut unused: Vec<usize> = (0..dense.len()).collect();
+            let mut refined = Vec::with_capacity(scrfd.len());
+            for face in scrfd {
+                let g = crate::face::Geometry::of(&face);
+                let best = unused.iter().enumerate().filter_map(|(slot, &idx)| {
+                    let dg = crate::face::Geometry::of(&dense[idx]);
+                    let distance = (g.eye_mid.0-dg.eye_mid.0).hypot(g.eye_mid.1-dg.eye_mid.1);
+                    (distance < g.eye_dist.max(dg.eye_dist)*0.75).then_some((slot, idx, distance))
+                }).min_by(|a,b| a.2.total_cmp(&b.2));
+                if let Some((slot, idx, _)) = best {
+                    unused.swap_remove(slot);
+                    refined.push(dense[idx]);
+                } else {
+                    refined.push(face);
+                }
+            }
+            // Keep MediaPipe-only detections too: SCRFD and the landmarker
+            // complement one another on small, occluded, or profile faces.
+            for idx in unused { refined.push(dense[idx]); }
+            refined
+        };
+        // Keep the public detector contract bounded even when SCRFD and
+        // MediaPipe contribute complementary, non-overlapping proposals.
+        let mut faces = faces;
+        faces.sort_by(|a, b| b.score.total_cmp(&a.score));
+        faces.truncate(12);
         // 3. маски: кожа внутри лица + «настоящая кожа» по цветовому гейту
         let (skin, raw, clean, protection_error) = match crate::skin::masks_with_protection(&img, &faces, soft_all, raw, scale, protect) {
             Ok(m) => (m.soft, m.raw, m.clean, None),
@@ -87,6 +131,7 @@ impl Prepared {
             scale,
             protection_error,
             protection_enabled: protect,
+            detector_errors,
             faces: Arc::new(faces),
         }
     }
@@ -157,6 +202,9 @@ pub fn run(p: &Prepared, par: &Params, cache: &mut Cache, ctl: &Ctl) -> Result<O
             continue;
         }
         key = hash(key, *tag, st.s, if *tag == 3 { Some(&par.face) } else { None });
+        if *tag == 3 {
+            for face in p.faces.iter() { key = hash(key, 0, 0.0, Some(face)); }
+        }
         if *tag == 1 {
             key = hash(key, 9, if par.acne { 1.0 } else { 0.0 }, None);
         }
@@ -203,8 +251,9 @@ pub fn run(p: &Prepared, par: &Params, cache: &mut Cache, ctl: &Ctl) -> Result<O
                 cur = Arc::new(r.img);
             }
             _ => {
-                let f = p.face();
-                cur = Arc::new(volumes::volumes(&cur, &p.skin, p.scale, &f, st.s, &sub)?);
+                let fallback = p.face();
+                let faces = if p.faces.is_empty() { std::slice::from_ref(&fallback) } else { p.faces.as_slice() };
+                cur = Arc::new(volumes::volumes_multi(&cur, &p.skin, p.scale, faces, st.s, &sub)?);
             }
         }
         ent.img = Some(cur.clone());

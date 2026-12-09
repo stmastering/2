@@ -1,4 +1,4 @@
-//! Лицо: детекция и геометрия по 5 точкам (YuNet).
+//! Лицо: геометрия по пяти опорным точкам и плотному контуру MediaPipe.
 //! Геометрия нужна, чтобы ретушь гарантированно не задевала глаза, брови и губы:
 //! лицо вписывается в эллипс, а зоны глаз/бровей/рта из него вырезаются.
 use crate::filters::Plane;
@@ -13,12 +13,6 @@ pub const LM_MOUTH_L: usize = 4;
 // геометрия лица в долях от расстояния между глазами (как в Python-проекте)
 const FACE_SIDE: f32 = 1.30;
 const FACE_CENTRE: f32 = 0.25;
-const EYE_RADIUS: f32 = 0.30;
-const BROW_OFFSET: f32 = 0.35;
-const BROW_AXIS_X: f32 = 0.42;
-const BROW_AXIS_Y: f32 = 0.22;
-const MOUTH_AXIS_X: f32 = 0.68;
-const MOUTH_AXIS_Y: f32 = 0.23;
 const EDGE_MARGIN: f32 = 0.05;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -31,12 +25,18 @@ pub struct Face {
     pub angle: f32,
     /// 5 точек в пикселях: правый глаз, левый глаз, нос, правый угол рта, левый угол рта
     pub landmarks: [[f32; 2]; 5],
+    /// Dense face oval from MediaPipe; zero-filled when unavailable.
+    pub contour: [[f32; 2]; 36],
+    pub contour_len: u8,
+    /// All 468/478 MediaPipe Face Mesh landmarks in image pixel coordinates.
+    pub mesh: [[f32; 2]; 478],
+    pub mesh_len: u16,
     pub score: f32,
 }
 
 impl Face {
     pub fn empty() -> Face {
-        Face { cx: 0.5, cy: 0.4, fw: 0.3, fh: 0.4, angle: 0.0, landmarks: [[0.0; 2]; 5], score: 0.0 }
+        Face { cx: 0.5, cy: 0.4, fw: 0.3, fh: 0.4, angle: 0.0, landmarks: [[0.0; 2]; 5], contour: [[0.0; 2]; 36], contour_len: 0, mesh: [[0.0; 2]; 478], mesh_len: 0, score: 0.0 }
     }
 
     /// Есть ли достоверные точки (без них зоны исключения строить нельзя).
@@ -58,6 +58,10 @@ impl Face {
             fh: fh / w as f32,
             angle: g.angle_deg(),
             landmarks: lm,
+            contour: [[0.0; 2]; 36],
+            contour_len: 0,
+            mesh: [[0.0; 2]; 478],
+            mesh_len: 0,
             score,
         }
     }
@@ -126,79 +130,133 @@ pub fn ellipse(mask: &mut Plane, w: usize, h: usize, c: (f32, f32), ax: f32, ay:
     }
 }
 
-/// Зоны, которые ретушь трогать не должна: глаза, брови, рот.
-pub fn exclusion_mask(w: usize, h: usize, face: &Face) -> Plane {
-    let mut m = vec![0f32; w * h];
-    if !face.has_landmarks() {
-        return m;
+// MediaPipe Face Mesh topology: exact eyelid and vermilion contours.
+const RIGHT_EYE: [usize; 16] = [33,7,163,144,145,153,154,155,133,173,157,158,159,160,161,246];
+const LEFT_EYE: [usize; 16] = [362,382,381,380,374,373,390,249,263,466,388,387,386,385,384,398];
+const RIGHT_BROW: [usize; 10] = [70,63,105,66,107,55,65,52,53,46];
+const LEFT_BROW: [usize; 10] = [336,296,334,293,300,285,295,282,283,276];
+const LIPS_OUTER: [usize; 22] = [61,146,91,181,84,17,314,405,321,375,291,308,324,318,402,317,14,87,178,88,95,78];
+
+fn polygon(mask: &mut Plane, w: usize, h: usize, points: &[[f32; 2]]) {
+    if points.len() < 3 || w == 0 || h == 0 { return; }
+    let min_x = points.iter().map(|p| p[0]).fold(f32::INFINITY, f32::min).floor().max(0.0) as usize;
+    let max_x = points.iter().map(|p| p[0]).fold(f32::NEG_INFINITY, f32::max).ceil().min((w - 1) as f32) as usize;
+    let min_y = points.iter().map(|p| p[1]).fold(f32::INFINITY, f32::min).floor().max(0.0) as usize;
+    let max_y = points.iter().map(|p| p[1]).fold(f32::NEG_INFINITY, f32::max).ceil().min((h - 1) as f32) as usize;
+    if min_x > max_x || min_y > max_y { return; }
+    for y in min_y..=max_y {
+        for x in min_x..=max_x {
+            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+            let mut inside = false;
+            let mut j = points.len() - 1;
+            for i in 0..points.len() {
+                let a = points[i]; let b = points[j];
+                if ((a[1] > py) != (b[1] > py)) && px < (b[0]-a[0])*(py-a[1])/(b[1]-a[1])+a[0] {
+                    inside = !inside;
+                }
+                j = i;
+            }
+            if inside { mask[y*w+x] = 1.0; }
+        }
     }
+}
+
+fn mesh_polygon<const N: usize>(mask: &mut Plane, w: usize, h: usize, face: &Face, indices: &[usize; N]) {
+    if face.mesh_len < 468 { return; }
+    let points: Vec<[f32; 2]> = indices.iter().filter_map(|&i| {
+        let p = face.mesh[i];
+        (p[0].is_finite() && p[1].is_finite()).then_some(p)
+    }).collect();
+    polygon(mask, w, h, &points);
+}
+
+/// Veto only actual eye openings, eyebrow hairs and lip vermilion.
+/// The surrounding under-eye and perioral skin remains eligible.
+pub fn exclusion_mask(w: usize, h: usize, face: &Face) -> Plane {
+    let mut m = vec![0.0; w * h];
+    if !face.has_landmarks() { return m; }
+    if face.mesh_len >= 468 {
+        mesh_polygon(&mut m, w, h, face, &RIGHT_EYE);
+        mesh_polygon(&mut m, w, h, face, &LEFT_EYE);
+        mesh_polygon(&mut m, w, h, face, &RIGHT_BROW);
+        mesh_polygon(&mut m, w, h, face, &LEFT_BROW);
+        mesh_polygon(&mut m, w, h, face, &LIPS_OUTER);
+        let g = Geometry::of(face);
+        return crate::filters::dilate(&m, w, h, ((g.eye_dist * 0.018).round() as usize).max(1));
+    }
+    // Five-point fallback only for detector proposals without a dense mesh.
     let g = Geometry::of(face);
     let ang = g.angle_deg();
     for &eye in &[face.landmarks[LM_EYE_R], face.landmarks[LM_EYE_L]] {
-        // зона глаза делается с запасом по вертикали: тёмная бровь и сам глаз
-        // рядом, и точка может прийтись на любой из них
-        let ry = (g.eye_dist * EYE_RADIUS).max(g.eye_to_mouth * 0.16);
-        ellipse(&mut m, w, h, (eye[0], eye[1]), g.eye_dist * EYE_RADIUS, ry, 0.0);
-        let brow = (eye[0] - g.axis.0 * g.eye_dist * BROW_OFFSET, eye[1] - g.axis.1 * g.eye_dist * BROW_OFFSET);
-        ellipse(&mut m, w, h, brow, g.eye_dist * BROW_AXIS_Y, g.eye_dist * BROW_AXIS_X, ang);
+        ellipse(&mut m, w, h, (eye[0], eye[1]), g.eye_dist * 0.12, g.eye_dist * 0.09, ang);
     }
-    ellipse(&mut m, w, h, g.mouth_mid, g.eye_dist * MOUTH_AXIS_Y, g.mouth_width * MOUTH_AXIS_X, ang);
+    ellipse(&mut m, w, h, g.mouth_mid, g.eye_dist * 0.12, g.mouth_width * 0.55, ang);
     m
 }
 
-/// Image-aware protection: geometric mouth/brow zones are expanded by local
-/// chroma and luminance evidence. This is deliberately a veto (never an allow
-/// mask), so uncertain pixels remain protected rather than becoming donors.
+/// Image-aware protection adds only a narrow lip-edge veto; never a broad eye or mouth ellipse.
 pub fn exclusion_mask_for_image(w: usize, h: usize, face: &Face, img: &crate::img::Img) -> Plane {
     let mut m = exclusion_mask(w, h, face);
     if !face.has_landmarks() || img.w != w || img.h != h { return m; }
-    let g = Geometry::of(face);
-    let lum = img.luma();
-    let local = crate::filters::blur(&lum, w, h, (g.eye_dist * 0.10).max(2.0));
-    let (lab_l, lab_a) = {
-        let (l, a, _) = crate::skin::to_lab(img);
-        (l, a)
-    };
-    // Red/high-a* pixels in the mouth neighbourhood are protected even when
-    // the landmark ellipse underestimates vermilion or the lip contour.
-    let mut mouth = vec![0.0; w * h];
-    let ang = g.angle_deg();
-    ellipse(&mut mouth, w, h, g.mouth_mid,
-        (g.mouth_width * 0.82).max(g.eye_dist * 0.38),
-        (g.eye_dist * 0.42).max(3.0), ang);
-    for i in 0..m.len() {
-        if mouth[i] > 0.5 && lab_a[i] > 8.0 && lab_l[i] > 12.0 && lab_l[i] < 88.0 {
-            m[i] = 1.0;
-        }
-    }
-    // Brow/eyelash texture: locally dark, high-contrast structures above the
-    // eye line are excluded. Geometric brow masks remain the primary guard.
-    let brow_band = (g.eye_dist * 0.75).max(4.0);
-    for y in 0..h {
-        for x in 0..w {
-            let i = y * w + x;
-            if m[i] > 0.5 { continue; }
-            let px = x as f32 + 0.5 - g.eye_mid.0;
-            let py = y as f32 + 0.5 - g.eye_mid.1;
-            let along = px * g.side.0 + py * g.side.1;
-            let vertical = px * g.axis.0 + py * g.axis.1;
-            if along.abs() <= g.eye_dist * 0.72 && vertical >= -brow_band && vertical <= g.eye_dist * 0.18
-                && lum[i] < local[i] * 0.78 {
+    if face.mesh_len >= 468 {
+        let g = Geometry::of(face);
+        let lip_edge = crate::filters::dilate(&m, w, h, ((g.eye_dist * 0.012).round() as usize).max(1));
+        let lum = img.luma();
+        let local = crate::filters::blur(&lum, w, h, (g.eye_dist * 0.08).max(2.0));
+        let (lab_l, lab_a, _) = crate::skin::to_lab(img);
+        for i in 0..m.len() {
+            if lip_edge[i] > 0.5 && lab_a[i] > 8.0 && lab_l[i] > 12.0 && lab_l[i] < 88.0 {
                 m[i] = 1.0;
             }
+            if m[i] < 0.5 && lum[i] < local[i] * 0.62 {
+                let x = (i % w) as f32;
+                let y = (i / w) as f32;
+                let near_eye = [face.mesh[33], face.mesh[263]].iter().any(|p| (x-p[0]).hypot(y-p[1]) < g.eye_dist * 0.12);
+                if near_eye { m[i] = 1.0; }
+            }
         }
+        return crate::filters::dilate(&m, w, h, 1);
     }
-    crate::filters::dilate(&m, w, h, ((g.eye_dist * 0.025).round() as usize).max(1))
+    let g = Geometry::of(face);
+    let (lab_l, lab_a, _) = crate::skin::to_lab(img);
+    let mut mouth = vec![0.0; w * h];
+    ellipse(&mut mouth, w, h, g.mouth_mid, (g.eye_dist * 0.16).max(2.0),
+        (g.mouth_width * 0.62).max(g.eye_dist * 0.24), g.angle_deg());
+    for i in 0..m.len() {
+        if mouth[i] > 0.5 && lab_a[i] > 8.0 && lab_l[i] > 12.0 && lab_l[i] < 88.0 { m[i] = 1.0; }
+    }
+    crate::filters::dilate(&m, w, h, ((g.eye_dist * 0.015).round() as usize).max(1))
 }
 
 /// Область лица: эллипс по точкам, из него вырезаны глаза, брови и рот.
 pub fn face_region_mask(w: usize, h: usize, face: &Face) -> Plane {
     let mut m = vec![0f32; w * h];
-    if !face.has_landmarks() {
-        return m;
-    }
+    if !face.has_landmarks() { return m; }
     let g = Geometry::of(face);
     let ang = g.angle_deg();
+    if face.contour_len >= 3 {
+        let points = &face.contour[..face.contour_len as usize];
+        let min_x = points.iter().map(|p| p[0]).fold(f32::INFINITY, f32::min).floor().max(0.0) as usize;
+        let max_x = points.iter().map(|p| p[0]).fold(f32::NEG_INFINITY, f32::max).ceil().min((w.saturating_sub(1)) as f32) as usize;
+        let min_y = points.iter().map(|p| p[1]).fold(f32::INFINITY, f32::min).floor().max(0.0) as usize;
+        let max_y = points.iter().map(|p| p[1]).fold(f32::NEG_INFINITY, f32::max).ceil().min((h.saturating_sub(1)) as f32) as usize;
+        for y in min_y..=max_y { for x in min_x..=max_x {
+            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+            let mut inside = false;
+            let mut j = points.len() - 1;
+            for i in 0..points.len() {
+                let a = points[i]; let b = points[j];
+                if ((a[1] > py) != (b[1] > py)) && px < (b[0]-a[0])*(py-a[1])/(b[1]-a[1])+a[0] { inside = !inside; }
+                j = i;
+            }
+            if inside { m[y*w+x] = 1.0; }
+        }}
+        let margin = ((g.eye_dist * EDGE_MARGIN).round() as i32).max(2);
+        let mut eroded = erode(&m,w,h,margin);
+        let excl = exclusion_mask(w,h,face);
+        eroded.par_iter_mut().zip(excl.par_iter()).for_each(|(o,e)| *o *= 1.0-*e);
+        return eroded;
+    }
     let centre = (g.eye_mid.0 + g.axis.0 * g.eye_to_mouth * FACE_CENTRE, g.eye_mid.1 + g.axis.1 * g.eye_to_mouth * FACE_CENTRE);
     let semi_major = (g.eye_to_mouth * 1.55).max(g.eye_dist);
     let semi_minor = (g.eye_dist * FACE_SIDE).max(g.eye_to_mouth * 0.85);
@@ -243,8 +301,8 @@ fn erode(mask: &Plane, w: usize, h: usize, r: i32) -> Plane {
     out
 }
 
-/// Старый эвристический поиск лица по маске кожи — запасной вариант,
-/// если нейросетевой детектор не сработал. Без точек, поэтому зоны исключения не строит.
+/// Эвристическая оценка области кожи для объёмной стилизации.
+/// Не является детектором лица и не используется для построения защитных зон.
 pub fn detect(skin: &[f32], w: usize, h: usize) -> Face {
     let mask: Vec<bool> = skin.iter().map(|&v| v > 0.5).collect();
     let mut label = vec![0u32; w * h];
@@ -325,7 +383,7 @@ pub fn detect(skin: &[f32], w: usize, h: usize) -> Face {
     }
     let cx = if cnt > 0.0 { sum / cnt } else { w as f32 / 2.0 };
     let cy = top as f32 + fh_px / 2.0;
-    Face { cx: cx / wf, cy: cy / wf, fw: fw_px / wf, fh: fh_px / wf, angle: 0.0, landmarks: [[0.0; 2]; 5], score: 0.0 }
+    Face { cx: cx / wf, cy: cy / wf, fw: fw_px / wf, fh: fh_px / wf, angle: 0.0, landmarks: [[0.0; 2]; 5], contour: [[0.0; 2]; 36], contour_len: 0, mesh: [[0.0; 2]; 478], mesh_len: 0, score: 0.0 }
 }
 
 #[cfg(test)]
@@ -359,16 +417,44 @@ mod tests {
     }
 
     #[test]
-    fn mouth_guard_is_wide_not_tall() {
+    fn legacy_mouth_guard_is_narrow_and_does_not_cover_chin() {
         let f = demo_face();
         let m = exclusion_mask(200, 200, &f);
         assert_eq!(m[130 * 200 + 98], 1.0, "mouth corner is protected");
         assert_eq!(m[152 * 200 + 80], 0.0, "chin is not part of mouth guard");
-        let lm = [[150., 80.], [150., 160.], [110., 120.], [70., 100.], [70., 140.]];
-        let f = Face::from_landmarks(lm, 0.9, 200);
+        assert_eq!(m[145 * 200 + 80], 0.0, "lower perioral skin stays eligible");
+    }
+
+    #[test]
+    fn dense_mesh_excludes_only_eye_lip_and_brow_contours() {
+        let mut f = demo_face();
+        f.mesh_len = 478;
+        for i in RIGHT_EYE { f.mesh[i] = [40.0, 50.0]; }
+        for (i, p) in RIGHT_EYE.iter().enumerate() {
+            let a = (i as f32) * std::f32::consts::TAU / RIGHT_EYE.len() as f32;
+            f.mesh[*p] = [50.0 + 8.0*a.cos(), 50.0 + 3.0*a.sin()];
+        }
+        for (i, p) in LEFT_EYE.iter().enumerate() {
+            let a = (i as f32) * std::f32::consts::TAU / LEFT_EYE.len() as f32;
+            f.mesh[*p] = [110.0 + 8.0*a.cos(), 50.0 + 3.0*a.sin()];
+        }
+        for (i, p) in RIGHT_BROW.iter().enumerate() {
+            let a = (i as f32) * std::f32::consts::TAU / RIGHT_BROW.len() as f32;
+            f.mesh[*p] = [50.0 + 8.0*a.cos(), 42.0 + 1.5*a.sin()];
+        }
+        for (i, p) in LEFT_BROW.iter().enumerate() {
+            let a = (i as f32) * std::f32::consts::TAU / LEFT_BROW.len() as f32;
+            f.mesh[*p] = [110.0 + 8.0*a.cos(), 42.0 + 1.5*a.sin()];
+        }
+        for (i, p) in LIPS_OUTER.iter().enumerate() {
+            let a = (i as f32) * std::f32::consts::TAU / LIPS_OUTER.len() as f32;
+            f.mesh[*p] = [80.0 + 12.0*a.cos(), 130.0 + 4.0*a.sin()];
+        }
         let m = exclusion_mask(200, 200, &f);
-        assert_eq!(m[138 * 200 + 70], 1.0, "rolled portrait");
-        assert_eq!(m[120 * 200 + 48], 0.0);
+        assert!(m[50*200+50] > 0.5, "eye opening protected");
+        assert!(m[130*200+80] > 0.5, "lip contour protected");
+        assert!(m[65*200+50] < 0.5, "under-eye skin remains eligible");
+        assert!(m[145*200+80] < 0.5, "skin below lips remains eligible");
     }
 
     #[test]
@@ -379,6 +465,19 @@ mod tests {
         let aware = exclusion_mask_for_image(200, 200, &f, &img);
         assert!(aware.iter().zip(geometric.iter()).all(|(a, b)| *a + 1e-6 >= *b));
         assert!(aware[130 * 200 + 80] > 0.5);
+    }
+
+    #[test]
+    fn dense_contour_limits_face_region_to_mesh_oval() {
+        let mut f = demo_face();
+        f.contour[0] = [30.0, 20.0];
+        f.contour[1] = [130.0, 20.0];
+        f.contour[2] = [130.0, 150.0];
+        f.contour[3] = [30.0, 150.0];
+        f.contour_len = 4;
+        let region = face_region_mask(200, 200, &f);
+        assert!(region[80 * 200 + 80] > 0.5, "inside the dense contour should remain eligible");
+        assert_eq!(region[80 * 200 + 20], 0.0, "outside the dense contour must be excluded");
     }
 
     #[test]

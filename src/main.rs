@@ -20,7 +20,6 @@ const BG: Color32 = Color32::from_rgb(20, 22, 26);
 const PANEL: Color32 = Color32::from_rgb(31, 35, 41);
 const MUTED: Color32 = Color32::from_rgb(140, 148, 160);
 const SEG_WARNING: &str = "Не удалось применить защиту MediaPipe. Ретушь не выполнена. Отключите экспериментальную защиту, чтобы продолжить.";
-const ORT_WARNING: &str = "Не удалось загрузить ONNX Runtime. Распакуйте весь архив и установите Visual C++ Redistributable x64.";
 
 enum Cmd {
     Load { gen: u64, path: PathBuf },
@@ -36,7 +35,7 @@ type ThumbJob = (PathBuf, Arc<AtomicBool>);
 enum Ev {
     Thumb { path: PathBuf, w: usize, h: usize, rgba: Vec<u8> },
     Loaded { gen: u64, path: PathBuf, w: usize, h: usize, fw: u32, fh: u32, rgba: Vec<u8> },
-    Result { gen: u64, rgba: Vec<u8>, mask_rgba: Option<Vec<u8>>, defects: usize, ms: u128, face_found: bool, warning: Option<&'static str> },
+    Result { gen: u64, rgba: Vec<u8>, mask_rgba: Option<Vec<u8>>, defects: usize, ms: u128, face_found: bool, warning: Option<String> },
     Cancelled { gen: u64 },
     LoadError { gen: u64, message: String },
     Done(String),
@@ -96,10 +95,16 @@ fn prepare_selected(preview: &mut Option<Img>, prep: &mut Option<Prepared>, cach
     }
 }
 
-fn warning(p: &Prepared) -> Option<&'static str> {
-    if retouch::yunet::runtime_error().is_some() { Some(ORT_WARNING) }
-    else if p.protection_error.is_some() { Some(SEG_WARNING) }
-    else { None }
+fn warning(p: &Prepared) -> Option<String> {
+    if p.protection_error.is_some() {
+        Some(SEG_WARNING.into())
+    } else if p.faces.is_empty() && p.protection_enabled && !p.detector_errors.is_empty() {
+        Some(format!("Лица не обнаружены; Heal остановлен. Ошибки детекторов: {}", p.detector_errors.join(" | ")))
+    } else if p.faces.is_empty() && p.protection_enabled {
+        Some("Лицо не обнаружено — Heal пропущен, фон не обрабатывался".into())
+    } else {
+        None
+    }
 }
 
 fn worker(rx: Receiver<Job>, tx: Sender<Ev>, ctx: egui::Context, max_side: u32) {
@@ -444,7 +449,7 @@ impl App {
                         self.res = Some(tex(ctx, "res", self.size.0, self.size.1, &rgba));
                         self.mask_tex = mask_rgba.map(|pixels| tex(ctx, "heal-mask", self.size.0, self.size.1, &pixels));
                         self.busy = false;
-                        self.status = if let Some(message) = warning { message.into() } else if face_found { format!("Исправлено пятен: {defects} · {:.1} с{}", ms as f32 / 1000.0, if self.protect { " · защита MediaPipe" } else { "" }) } else { format!("Лицо не определено — ретушь только по маске кожи ({defects} пятен)").into() };
+                        self.status = if let Some(message) = warning { message.into() } else if face_found { if defects == 0 { format!("Лицо обнаружено · пятна не найдены · {:.1} с{}", ms as f32 / 1000.0, if self.protect { " · защита MediaPipe" } else { "" }) } else { format!("Исправлено пятен: {defects} · {:.1} с{}", ms as f32 / 1000.0, if self.protect { " · защита MediaPipe" } else { "" }) } } else if self.protect { "Лицо не обнаружено — Heal пропущен".into() } else { format!("Лицо не обнаружено · обработка по маске кожи · пятен: {defects}").into() };
                     }
                 }
                 Ev::Cancelled { gen } => {
@@ -596,7 +601,7 @@ impl App {
                         let col = if !self.writing { BTN_ACCENT } else { BTN };
                         let close = ui.put(corner, egui::Button::new(RichText::new("×").size(17.0).strong())
                             .fill(col)
-                            .stroke(egui::Stroke::new(1.0, Color32::from_rgb(70, 76, 86))));
+                            .stroke(egui::Stroke::new(1.0_f32, Color32::from_rgb(70, 76, 86))));
                         let over_close = close.contains_pointer();
                         if close.on_hover_text(if self.writing { "Недоступно во время сохранения" } else { "Убрать из очереди (файл останется на диске)" }).clicked() && !self.writing {
                             remove = Some(i);

@@ -52,7 +52,9 @@ fn keep(logits: &[f32]) -> f32 {
     // allowing it through can spill the mask onto beards and clothing.
     let protected = logits[0].max(logits[1]).max(logits[2]).max(logits[4]).max(logits[5]);
     let face = logits[3];
-    1.0 - smoothstep(1.15, 2.80, protected - face)
+    // Face-skin must win clearly. Near-ties with hair/other classes are
+    // ambiguous (beard, moustache, accessories, ears) and stay protected.
+    1.0 - smoothstep(-0.15, 1.10, protected - face)
 }
 
 pub(crate) struct Veto { crop: Crop, keep: Vec<f32> }
@@ -64,7 +66,7 @@ impl Veto {
 }
 
 fn init() -> Result<Mutex<Session>, String> {
-    crate::yunet::init_runtime()?;
+    crate::ort_runtime::init()?;
     let session = Session::builder().map_err(|e| e.to_string())?
         .with_intra_threads(2).map_err(|e| e.to_string())?
         .commit_from_memory(MODEL).map_err(|e| e.to_string())?;
@@ -103,10 +105,10 @@ mod tests {
         assert_eq!(keep(&[4., 0., 0., 0., 0., 0.]), 0.);
         assert_eq!(keep(&[0., 0., 0., 0., 4., 0.]), 0.);
         assert_eq!(keep(&[0., 0., 4., 0., 0., 0.]), 0., "body skin / ears are protected");
-        assert_eq!(keep(&[0., 4., 0., 3., 0., 0.]), 1.);
-        assert_eq!(keep(&[0., 0., 0., 4., 0., 0.]), 1., "face skin remains eligible");
+        assert!(keep(&[0., 4., 0., 3., 0., 0.]) < 0.1, "hair/face near-tie is protected");
+        assert_eq!(keep(&[0., 2., 0., 4., 0., 0.]), 1., "confident face skin remains eligible");
         assert_eq!(keep(&[0., 0., 0., 0., 0., 4.]), 0., "ambiguous others are protected");
-        assert!((0.0..1.0).contains(&keep(&[0., 2., 0., 0., 0., 0.])));
+        assert!((0.0..1.0).contains(&keep(&[0., 1., 0., 1., 0., 0.])));
     }
     #[test]
     fn crop_maps_pixel_centres_and_clamps_edges() {
