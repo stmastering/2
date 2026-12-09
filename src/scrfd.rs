@@ -12,8 +12,13 @@ const MAX_FACES: usize = 12;
 static SESSION: OnceLock<Result<Mutex<Session>, String>> = OnceLock::new();
 
 fn model_path() -> Result<std::path::PathBuf, String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let path = exe.parent().ok_or("executable has no parent directory")?.join("models").join("scrfd_2.5g.onnx");
+    let path = if let Some(configured) = std::env::var_os("RETOUCH_SCRFD_MODEL") {
+        std::path::PathBuf::from(configured)
+    } else {
+        std::env::current_exe().map_err(|e| e.to_string())?
+            .parent().ok_or("executable has no parent directory")?
+            .join("models").join("scrfd_2.5g.onnx")
+    };
     if !path.is_file() { return Err(format!("SCRFD model not found: {}", path.display())); }
     Ok(path)
 }
