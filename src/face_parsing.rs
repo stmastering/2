@@ -8,9 +8,11 @@ use std::sync::{Mutex, OnceLock};
 
 const SIDE: usize = 512;
 const CLASSES: usize = 19;
-// CelebAMask-HQ labels: 1=skin, 10=nose, 14=neck.
-// Hair, brows, eyes, lips, teeth and accessories remain excluded.
-const SKIN_CLASSES: [usize; 3] = [1, 10, 14];
+// CelebAMask-HQ 19-class labels: 1=skin, 2=nose, 10=mouth,
+// 11=upper lip, 12=lower lip, 13=hair, 14=hat, 17=neck.
+// Only facial skin and nose are eligible; eyes, brows, lips, hair,
+// accessories, neck and clothing are deliberately excluded.
+const SKIN_CLASSES: [usize; 2] = [1, 2];
 static SESSION: OnceLock<Result<Mutex<Session>, String>> = OnceLock::new();
 
 fn model_path() -> Result<std::path::PathBuf, String> {
@@ -67,7 +69,7 @@ fn infer_labels(resized: &image::RgbImage) -> Result<Vec<u8>, String> {
 }
 
 /// Face-cropped BiSeNet skin mask mapped back to the original image.
-/// Class 1 is skin in the upstream 19-class CelebAMask-HQ contract.
+/// Classes 1 and 2 are skin and nose in the 19-class CelebAMask-HQ contract.
 pub fn skin_mask(img: &Img, face: &Face) -> Result<Vec<f32>, String> {
     if img.w == 0 || img.h == 0 { return Err("Cannot parse an empty image".into()); }
     if face.score <= 0.0 || face.fw <= 0.0 || face.fh <= 0.0 { return Err("BiSeNet requires a valid SCRFD bounding box".into()); }
@@ -115,7 +117,10 @@ mod tests {
     #[test]
     fn semantic_class_ids_match_upstream_model_contract() {
         assert_eq!(CLASSES, 19);
-        assert_eq!(SKIN_CLASSES, [1, 10, 14]);
+        assert_eq!(SKIN_CLASSES, [1, 2]);
+        for excluded in [3usize, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18] {
+            assert!(!SKIN_CLASSES.contains(&excluded), "class {excluded} must not be retouched");
+        }
         assert_eq!(SIDE * SIDE, 262_144);
     }
     #[test]
