@@ -781,7 +781,6 @@ mod tests {
             sel: None,
             strength: 0.45,
             smoothing: 0.0,
-            smoothing: 0.0,
             mask_opacity: 0.68,
             healed: false,
             protect: false,
