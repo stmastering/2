@@ -161,6 +161,13 @@ pub(crate) fn masks_with_protection(img: &Img, faces: &[Face], soft_all: Plane, 
     let (w, h) = (img.w, img.h);
     let n = w * h;
     let usable: Vec<&Face> = faces.iter().filter(|f| f.has_landmarks()).collect();
+    // With face protection enabled, never fall back to a frame-wide colour mask:
+    // a missed face must produce no retouch rather than accidentally selecting
+    // skin-toned background objects or scenery.
+    if usable.is_empty() && protect {
+        let empty = vec![0.0; n];
+        return Ok(Masks { soft: empty.clone(), raw: empty.clone(), clean: empty, scale });
+    }
     if usable.is_empty() {
         // Лица не нашли, но «эталоны кожи» всё равно нужны: опорный тон берём
         // по медиане всей кожи кадра (устойчиво к пирсингу, губам, волосам),
@@ -264,6 +271,18 @@ pub fn skin_mask(img: &Img) -> (Plane, Plane, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn protected_mode_does_not_fall_back_to_frame_wide_skin_mask() {
+        let (w, h) = (32usize, 24usize);
+        let img = Img { w, h, d: vec![0.75; w * h * 3] };
+        let all = vec![1.0; w * h];
+        let masks = masks_with_protection(&img, &[], all.clone(), all, 10.0, true)
+            .expect("no face should be a safe no-op, not an error");
+        assert!(masks.soft.iter().all(|&v| v == 0.0));
+        assert!(masks.raw.iter().all(|&v| v == 0.0));
+        assert!(masks.clean.iter().all(|&v| v == 0.0));
+    }
 
     #[test]
     fn lab_of_skin_is_plausible() {
