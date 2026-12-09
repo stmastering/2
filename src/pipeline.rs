@@ -115,6 +115,7 @@ struct Entry {
     layer: Option<Arc<Plane>>,
     count: usize,
     heal_mask: Option<Arc<Plane>>,
+    candidate_mask: Option<Arc<Plane>>,
 }
 
 #[derive(Default)]
@@ -128,6 +129,8 @@ pub struct Out {
     pub defects: usize,
     /// Exact feathered alpha mask used by Heal.
     pub heal_mask: Option<Arc<Plane>>,
+    /// Binary detector components, distinct from the feathered applied mask.
+    pub candidate_mask: Option<Arc<Plane>>,
 }
 
 fn hash(prev: u64, tag: u8, s: f32, face: Option<&Face>) -> u64 {
@@ -148,12 +151,13 @@ pub fn run(p: &Prepared, par: &Params, cache: &mut Cache, ctl: &Ctl) -> Result<O
     if p.protection_error.is_some() {
         ctl.check()?;
         ctl.set(1.0);
-        return Ok(Out { img: cur, layer: None, defects: 0, heal_mask: None });
+        return Ok(Out { img: cur, layer: None, defects: 0, heal_mask: None, candidate_mask: None });
     }
     let mut key = 0u64;
     let mut layer = None;
     let mut defects = 0;
     let mut heal_mask: Option<Arc<Plane>> = None;
+    let mut candidate_mask: Option<Arc<Plane>> = None;
     // кандидаты от внешнего детектора (если он есть и включён)
     let extra: Vec<crate::glow::Hit> = if par.acne && par.heal.on {
         crate::glow::detect(p.img.as_ref())
@@ -183,6 +187,7 @@ pub fn run(p: &Prepared, par: &Params, cache: &mut Cache, ctl: &Ctl) -> Result<O
             if *tag == 1 {
                 defects = cache.e[i].count;
                 heal_mask = cache.e[i].heal_mask.clone();
+                candidate_mask = cache.e[i].candidate_mask.clone();
             }
             continue;
         }
@@ -207,6 +212,9 @@ pub fn run(p: &Prepared, par: &Params, cache: &mut Cache, ctl: &Ctl) -> Result<O
                 let mask = Arc::new(r.mask);
                 ent.heal_mask = Some(mask.clone());
                 heal_mask = Some(mask);
+                let candidates = Arc::new(r.candidates);
+                ent.candidate_mask = Some(candidates.clone());
+                candidate_mask = Some(candidates);
                 cur = Arc::new(r.img);
             }
             2 => {
@@ -229,5 +237,5 @@ pub fn run(p: &Prepared, par: &Params, cache: &mut Cache, ctl: &Ctl) -> Result<O
         cache.e[i] = ent;
     }
     ctl.set(1.0);
-    Ok(Out { img: cur, layer, defects, heal_mask })
+    Ok(Out { img: cur, layer, defects, heal_mask, candidate_mask })
 }
