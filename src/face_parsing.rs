@@ -1,9 +1,8 @@
 //! Experimental BiSeNet face parsing (19 semantic classes).
 //!
-//! BiSeNet supplies the primary facial-skin mask to Heal; it does not change
-//! SCRFD/MediaPipe detection. The ONNX weights are downloaded separately because
-//! their training dataset carries non-commercial research restrictions.
-use crate::{face::{Face, Geometry}, img::Img};
+//! BiSeNet supplies the facial-skin mask; SCRFD bounding boxes define face crops.
+//! The ONNX weights carry non-commercial research restrictions.
+use crate::{face::Face, img::Img};
 use ort::{session::Session, value::Tensor};
 use std::sync::{Mutex, OnceLock};
 
@@ -65,12 +64,14 @@ fn infer_labels(resized: &image::RgbImage) -> Result<Vec<u8>, String> {
 /// Class 1 is skin in the upstream 19-class CelebAMask-HQ contract.
 pub fn skin_mask(img: &Img, face: &Face) -> Result<Vec<f32>, String> {
     if img.w == 0 || img.h == 0 { return Err("Cannot parse an empty image".into()); }
-    if !face.has_landmarks() { return Err("BiSeNet requires face landmarks".into()); }
-    let g = Geometry::of(face);
-    // Square crop covers hairline/forehead through chin, with lateral cheek margin.
-    let side = (g.eye_dist.max(g.eye_to_mouth) * 2.8).ceil().max(64.0) as usize;
-    let centre_x = g.eye_mid.0 + g.axis.0 * (g.eye_to_mouth * 0.30);
-    let centre_y = g.eye_mid.1 + g.axis.1 * (g.eye_to_mouth * 0.30);
+    if face.score <= 0.0 || face.fw <= 0.0 || face.fh <= 0.0 { return Err("BiSeNet requires a valid SCRFD bounding box".into()); }
+    // SCRFD bbox is the crop anchor. Expand it on every side so the crop includes
+    // hairline/forehead, chin and cheeks even for tilted/profile detections.
+    let box_w = face.fw * img.w as f32;
+    let box_h = face.fh * img.w as f32;
+    let side = (box_w.max(box_h) * 1.35).ceil().max(64.0) as usize;
+    let centre_x = face.cx * img.w as f32;
+    let centre_y = face.cy * img.w as f32;
     let left = centre_x - side as f32 * 0.5;
     let top = centre_y - side as f32 * 0.5;
     let rgb = img.to_rgb8();
