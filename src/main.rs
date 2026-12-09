@@ -693,17 +693,13 @@ impl App {
 }
 
 fn run_window(renderer: eframe::Renderer, started: &std::cell::Cell<bool>) -> eframe::Result<()> {
-    let backend = match renderer {
-        eframe::Renderer::Wgpu => "Direct3D 12",
-        eframe::Renderer::Glow => "OpenGL",
-    };
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1360.0, 860.0])
             .with_min_inner_size([980.0, 620.0])
             .with_drag_and_drop(true)
             .with_transparent(false)
-            .with_title(format!("Retouch Studio 0.8.0 — {backend}")),
+            .with_title("Retouch Studio"),
         renderer,
         run_and_return: true,
         vsync: true,
