@@ -834,8 +834,6 @@ mod tests {
             res: None,
             mask_tex: None,
             show_mask: false,
-            depth_tex: None,
-            show_depth: false,
             size: (0, 0),
             full_size: (0, 0),
             status: "Нет выбранного файла".into(),
@@ -851,33 +849,16 @@ mod tests {
     }
 
     #[test]
-    fn depth_overlay_requires_dense_mesh_and_uses_landmark_z() {
-        let mut face = Face::from_landmarks([[120.0, 50.0], [40.0, 50.0], [80.0, 90.0], [100.0, 130.0], [60.0, 130.0]], 0.9, 200);
-        face.mesh_len = 478;
-        for i in 0..478 {
-            face.mesh[i] = [20.0 + (i % 40) as f32 * 3.0, 20.0 + (i / 40) as f32 * 3.0];
-            face.mesh_z[i] = i as f32 / 478.0;
-        }
-        let rgba = depth_overlay_rgba(200, 200, &[face]).expect("dense Z mesh should render");
-        assert_eq!(rgba.len(), 200 * 200 * 4);
-        assert!(rgba.chunks_exact(4).any(|px| px[3] > 0), "landmark samples must be visible");
-        assert!(depth_overlay_rgba(200, 200, &[Face::empty()]).is_none(), "five-point fallback has no Z mesh");
-    }
-
-    #[test]
     fn selecting_a_new_photo_clears_the_previous_mask_overlay() {
         let (mut app, _ctx) = headless(2);
         app.sel = Some(0);
         app.show_mask = true;
-        app.show_depth = true;
-        app.depth_tex = None;
         app.size = (640, 480);
         app.full_size = (1280, 960);
 
         app.reset_view();
 
         assert!(!app.show_mask, "старую красную маску нельзя показывать на новом фото");
-        assert!(!app.show_depth, "диагностический слой Z нельзя переносить на новое фото");
         assert_eq!(app.size, (0, 0), "размер старой маски должен сбрасываться");
         assert_eq!(app.full_size, (0, 0), "размер старого кадра должен сбрасываться");
     }
