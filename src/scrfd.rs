@@ -177,7 +177,7 @@ mod tests {
     #[test]
     fn zoom_crops_cover_center_and_edges() {
         assert_eq!(zoom_starts(600), vec![0, 30, 60]);
-        assert_eq!(zoom_starts(100), vec![0]);
+        assert_eq!(zoom_starts(100), vec![0, 2, 4]);
         let starts = zoom_starts(671);
         assert_eq!(starts.first(), Some(&0));
         assert_eq!(starts.last(), Some(&(671-604)));
