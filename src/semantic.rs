@@ -108,7 +108,7 @@ mod tests {
         assert!(keep(&[0., 4., 0., 3., 0., 0.]) < 0.1, "hair/face near-tie is protected");
         assert_eq!(keep(&[0., 2., 0., 4., 0., 0.]), 1., "confident face skin remains eligible");
         assert_eq!(keep(&[0., 0., 0., 0., 0., 4.]), 0., "ambiguous others are protected");
-        assert!((0.0..1.0).contains(&keep(&[0., 2., 0., 0., 0., 0.])));
+        assert!((0.0..1.0).contains(&keep(&[0., 1., 0., 1., 0., 0.])));
     }
     #[test]
     fn crop_maps_pixel_centres_and_clamps_edges() {
