@@ -19,7 +19,7 @@ const BTN_ACCENT: Color32 = Color32::from_rgb(168, 105, 60);
 const BG: Color32 = Color32::from_rgb(20, 22, 26);
 const PANEL: Color32 = Color32::from_rgb(31, 35, 41);
 const MUTED: Color32 = Color32::from_rgb(140, 148, 160);
-const SEG_WARNING: &str = "Не удалось применить защиту MediaPipe. Ретушь не выполнена. Отключите экспериментальную защиту, чтобы продолжить.";
+const SEG_WARNING: &str = "Не удалось построить маску BiSeNet или применить защиту MediaPipe. Heal остановлен, чтобы не ретушировать по неполной маске.";
 
 enum Cmd {
     Load { gen: u64, path: PathBuf },
