@@ -11,13 +11,13 @@ pub const LM_MOUTH_R: usize = 3;
 pub const LM_MOUTH_L: usize = 4;
 
 // геометрия лица в долях от расстояния между глазами (как в Python-проекте)
-const FACE_SIDE: f32 = 1.30;
+const FACE_SIDE: f32 = 1.42;
 const FACE_CENTRE: f32 = 0.25;
-const EYE_RADIUS: f32 = 0.30;
+const EYE_RADIUS: f32 = 0.38;
 const BROW_OFFSET: f32 = 0.35;
-const BROW_AXIS_X: f32 = 0.42;
-const BROW_AXIS_Y: f32 = 0.22;
-const MOUTH_AXIS_X: f32 = 0.68;
+const BROW_AXIS_X: f32 = 0.48;
+const BROW_AXIS_Y: f32 = 0.28;
+const MOUTH_AXIS_X: f32 = 0.82;
 const MOUTH_AXIS_Y: f32 = 0.23;
 const EDGE_MARGIN: f32 = 0.05;
 
@@ -164,7 +164,7 @@ pub fn exclusion_mask_for_image(w: usize, h: usize, face: &Face, img: &crate::im
     let mut mouth = vec![0.0; w * h];
     let ang = g.angle_deg();
     ellipse(&mut mouth, w, h, g.mouth_mid,
-        (g.mouth_width * 0.82).max(g.eye_dist * 0.38),
+        (g.mouth_width * 0.95).max(g.eye_dist * 0.52),
         (g.eye_dist * 0.42).max(3.0), ang);
     for i in 0..m.len() {
         if mouth[i] > 0.5 && lab_a[i] > 8.0 && lab_l[i] > 12.0 && lab_l[i] < 88.0 {
@@ -188,27 +188,38 @@ pub fn exclusion_mask_for_image(w: usize, h: usize, face: &Face, img: &crate::im
             }
         }
     }
-    crate::filters::dilate(&m, w, h, ((g.eye_dist * 0.025).round() as usize).max(1))
+    crate::filters::dilate(&m, w, h, ((g.eye_dist * 0.04).round() as usize).max(2))
 }
 
-/// Область лица: эллипс по точкам, из него вырезаны глаза, брови и рот.
-pub fn face_region_mask(w: usize, h: usize, face: &Face) -> Plane {
+/// Рабочая область лица: эллипс по точкам, из него вырезаны глаза, брови и рот.
+fn face_region_mask_sized(w: usize, h: usize, face: &Face, centre_shift: f32, major_scale: f32) -> Plane {
     let mut m = vec![0f32; w * h];
     if !face.has_landmarks() {
         return m;
     }
     let g = Geometry::of(face);
     let ang = g.angle_deg();
-    let centre = (g.eye_mid.0 + g.axis.0 * g.eye_to_mouth * FACE_CENTRE, g.eye_mid.1 + g.axis.1 * g.eye_to_mouth * FACE_CENTRE);
-    let semi_major = (g.eye_to_mouth * 1.55).max(g.eye_dist);
-    let semi_minor = (g.eye_dist * FACE_SIDE).max(g.eye_to_mouth * 0.85);
+    let centre = (g.eye_mid.0 + g.axis.0 * g.eye_to_mouth * centre_shift, g.eye_mid.1 + g.axis.1 * g.eye_to_mouth * centre_shift);
+    let semi_major = (g.eye_to_mouth * major_scale).max(g.eye_dist);
+    let semi_minor = (g.eye_dist * FACE_SIDE).max(g.eye_to_mouth * 0.95);
     ellipse(&mut m, w, h, centre, semi_major, semi_minor, ang);
-    // отступ от края эллипса, чтобы не зацепить волосы и фон
+    // Отступ от края эллипса, чтобы не зацепить волосы и фон.
     let margin = ((g.eye_dist * EDGE_MARGIN).round() as i32).max(2);
     let mut eroded = erode(&m, w, h, margin);
     let excl = exclusion_mask(w, h, face);
     eroded.par_iter_mut().zip(excl.par_iter()).for_each(|(o, e)| *o *= 1.0 - e);
     eroded
+}
+
+/// Базовая область лица — используется для надёжных доноров кожи.
+pub fn face_region_mask(w: usize, h: usize, face: &Face) -> Plane {
+    face_region_mask_sized(w, h, face, FACE_CENTRE, 1.68)
+}
+
+/// Расширенная только вниз рабочая область Heal для кожи вокруг рта и подбородка.
+/// Донорная маска остаётся базовой; губы/глаза/брови по-прежнему вырезаются.
+pub fn heal_region_mask(w: usize, h: usize, face: &Face) -> Plane {
+    face_region_mask_sized(w, h, face, 0.42, 1.85)
 }
 
 /// Эрозия квадратной маски, радиус в пикселях.
@@ -389,5 +400,17 @@ mod tests {
         assert!(r[130 * w + 80] < 0.5, "рот должен быть вырезан");
         assert!(r[60 * w + 80] > 0.5, "нос должен быть в области лица");
         assert!(r[22 * w + 80] > 0.5, "лоб должен входить в область ретуши");
+    }
+
+    #[test]
+    fn heal_region_extends_below_chin_without_opening_mouth() {
+        let f = demo_face();
+        let (w, h) = (200usize, 240usize);
+        let base = face_region_mask(w, h, &f);
+        let heal = heal_region_mask(w, h, &f);
+        assert!(base[205 * w + 80] < 0.5, "base mask should stop above this lower-chin point");
+        assert!(heal[205 * w + 80] > 0.5, "Heal mask should extend onto the chin");
+        assert!(heal[130 * w + 80] < 0.5, "the lips/mouth remain excluded");
+        assert!(heal[50 * w + 40] < 0.5, "eye remains excluded");
     }
 }

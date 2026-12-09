@@ -196,6 +196,9 @@ pub(crate) fn masks_with_protection(img: &Img, faces: &[Face], soft_all: Plane, 
     let mut soft = vec![0f32; n];
     for f in &usable {
         let fr = face::face_region_mask(w, h, f);
+        // Only the Heal candidate/alpha mask is extended toward the mouth and chin.
+        // The clean donor mask and its colour statistics stay inside the conservative face region.
+        let heal_fr = face::heal_region_mask(w, h, f);
         let seed = nose_seed(w, h, f);
         let g = face::Geometry::of(f);
         let sigma = (g.eye_dist * 0.22).max(4.0);
@@ -205,14 +208,25 @@ pub(crate) fn masks_with_protection(img: &Img, faces: &[Face], soft_all: Plane, 
         let closed = close(&cm, w, h, 2);
         let veto = if protect { Some(crate::semantic::infer(img, f)?) } else { None };
         clean.par_iter_mut().zip(soft.par_iter_mut()).enumerate().for_each(|(i, (c, s))| {
-            if fr[i] <= 0.0 { return; }
+            if fr[i] <= 0.0 && heal_fr[i] <= 0.0 { return; }
             let keep = veto.as_ref().map_or(1.0, |v| v.at(i, w));
-            *c = (*c).max(closed[i] * fr[i] * smoothstep(0.05, 0.25, gate[i]) * keep);
-            *s = (*s).max(soft_all[i] * fr[i] * smoothstep(0.05, 0.25, gate[i]) * keep);
+            if fr[i] > 0.0 {
+                *c = (*c).max(closed[i] * fr[i] * smoothstep(0.05, 0.25, gate[i]) * keep);
+            }
+            if heal_fr[i] > 0.0 {
+                *s = (*s).max(soft_all[i] * heal_fr[i] * smoothstep(0.05, 0.25, gate[i]) * keep);
+            }
         });
     }
 
-    Ok(Masks { soft, raw: m, clean, scale })
+    // In a group portrait, the full-frame skin area grows with the number of faces.
+    // Heal's multi-scale filters must follow a typical face, not the sum of all faces.
+    let heal_scale = if usable.len() > 1 {
+        scale / (usable.len() as f32).sqrt()
+    } else {
+        scale
+    };
+    Ok(Masks { soft, raw: m, clean, scale: heal_scale })
 }
 
 /// Морфологическое закрытие маски (закрыть дырки).
@@ -285,5 +299,24 @@ mod tests {
         let v = vec![10.0, 10.0, 10.0, 10.0, 10.0, 200.0];
         let s = robust_scale(&v, 10.0);
         assert!(s < 5.0, "разброс должен быть устойчивым: {s}");
+    }
+
+    #[test]
+    fn expanded_heal_mask_is_active_outside_donor_mask() {
+        let (w, h) = (200usize, 240usize);
+        let img = Img { w, h, d: vec![0.85, 0.68, 0.58].repeat(w * h) };
+        let lm = [[120.0, 50.0], [40.0, 50.0], [80.0, 90.0], [100.0, 130.0], [60.0, 130.0]];
+        let face = Face::from_landmarks(lm, 0.9, w);
+        let faces = [face];
+        let all_skin = vec![1.0; w * h];
+        let raw = vec![1.0; w * h];
+        let masks = masks_with_protection(&img, &faces, all_skin, raw, 100.0, false).unwrap();
+        let chin = 205 * w + 80;
+        let mouth = 130 * w + 80;
+        let eye = 50 * w + 40;
+        assert!(masks.soft[chin] > 0.5, "Heal candidate mask should extend to lower chin");
+        assert!(masks.clean[chin] < 0.5, "expanded area must not become a donor");
+        assert!(masks.soft[mouth] < 0.5, "mouth must stay protected");
+        assert!(masks.soft[eye] < 0.5, "eye must stay protected");
     }
 }
