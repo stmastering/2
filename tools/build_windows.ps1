@@ -109,7 +109,11 @@ try {
         Expand-Archive -LiteralPath $MpWheel -DestinationPath $MpExtract -Force
         $MpDll = Get-ChildItem -LiteralPath $MpExtract -Recurse -Filter "libmediapipe.dll" | Select-Object -First 1
         if ($null -eq $MpDll) { throw "MediaPipe wheel does not contain libmediapipe.dll" }
-        Copy-Item $MpDll.FullName (Join-Path $Stage "libmediapipe.dll")
+        $MpDllTarget = Join-Path $Stage "libmediapipe.dll"
+        Copy-Item $MpDll.FullName $MpDllTarget
+        if (-not (Test-Path -LiteralPath $MpDllTarget) -or (Get-Item -LiteralPath $MpDllTarget).Length -eq 0) {
+            throw "MediaPipe runtime DLL was not copied into the application package"
+        }
 
         @(
             "SCRFD 2.5G face detector: InsightFace pretrained weights.",
@@ -170,6 +174,16 @@ try {
         $ZipPath = Join-Path $Out $ZipName
         if (Test-Path $ZipPath) { Remove-Item $ZipPath -Force }
         Compress-Archive -Path (Join-Path $Stage "*") -DestinationPath $ZipPath -CompressionLevel Optimal
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $PackageZip = [System.IO.Compression.ZipFile]::OpenRead($ZipPath)
+        try {
+            if ($null -eq $PackageZip.GetEntry("libmediapipe.dll")) {
+                throw "Packaged ZIP is missing libmediapipe.dll at its root"
+            }
+        }
+        finally {
+            $PackageZip.Dispose()
+        }
         Write-Host "Created: $ZipPath"
     }
     finally {
