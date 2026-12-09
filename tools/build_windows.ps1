@@ -33,14 +33,12 @@ try {
     cargo test --locked --no-default-features --features gui --bin retouch --target $Target
     if ($LASTEXITCODE -ne 0) { throw "GUI interaction tests failed ($LASTEXITCODE)" }
 
-    cargo build --locked --release --target $Target --bin retouch --bin retouch-cli
+    cargo build --locked --release --target $Target --bin retouch
     if ($LASTEXITCODE -ne 0) { throw "Release build failed ($LASTEXITCODE)" }
 
     $Release = Join-Path $Root "target\$Target\release"
     $GuiExe = Join-Path $Release "retouch.exe"
-    $CliExe = Join-Path $Release "retouch-cli.exe"
     if (-not (Test-Path $GuiExe)) { throw "GUI executable not found: $GuiExe" }
-    if (-not (Test-Path $CliExe)) { throw "CLI executable not found: $CliExe" }
 
     $Work = Join-Path ([System.IO.Path]::GetTempPath()) ("RetouchStudio-package-" + [guid]::NewGuid().ToString("N"))
     $Stage = Join-Path $Work "RetouchStudio"
@@ -49,8 +47,6 @@ try {
 
     try {
         Copy-Item $GuiExe (Join-Path $Stage "RetouchStudio.exe")
-        Copy-Item $CliExe (Join-Path $Stage "RetouchStudio-cli.exe")
-        Copy-Item (Join-Path $Root "tools\RetouchStudio-OpenGL.cmd") $Stage
         Copy-Item (Join-Path $Root "README.txt") $Stage
         Copy-Item (Join-Path $Root "tools\\download_bisenet_model.ps1") (Join-Path $Stage "Download-BiSeNet-Model.ps1")
         Copy-Item (Join-Path $Root "BISeNET_EXPERIMENT_RU.md") (Join-Path $Stage "BISeNET_EXPERIMENT_RU.md")
@@ -127,7 +123,7 @@ try {
                 throw "Packaged ZIP is missing the BiSeNet runtime model"
             }
             if ($PackageZip.Entries | Where-Object { $_.FullName -match 'bisenet-research|\\.pt$|face_landmarker|mediapipe' }) {
-                throw "Package unexpectedly contains removed research/MediaPipe assets"
+                throw "Package unexpectedly contains CLI, launcher, research or MediaPipe assets"
             }
         }
         finally {
