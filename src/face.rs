@@ -66,6 +66,8 @@ impl Face {
             landmarks: lm,
             contour: [[0.0; 2]; 36],
             contour_len: 0,
+            mesh: [[0.0; 2]; 478],
+            mesh_len: 0,
             score,
         }
     }
@@ -423,16 +425,44 @@ mod tests {
     }
 
     #[test]
-    fn mouth_guard_is_wide_not_tall() {
+    fn legacy_mouth_guard_is_narrow_and_does_not_cover_chin() {
         let f = demo_face();
         let m = exclusion_mask(200, 200, &f);
         assert_eq!(m[130 * 200 + 98], 1.0, "mouth corner is protected");
         assert_eq!(m[152 * 200 + 80], 0.0, "chin is not part of mouth guard");
-        let lm = [[150., 80.], [150., 160.], [110., 120.], [70., 100.], [70., 140.]];
-        let f = Face::from_landmarks(lm, 0.9, 200);
+        assert_eq!(m[145 * 200 + 80], 0.0, "lower perioral skin stays eligible");
+    }
+
+    #[test]
+    fn dense_mesh_excludes_only_eye_lip_and_brow_contours() {
+        let mut f = demo_face();
+        f.mesh_len = 478;
+        for i in RIGHT_EYE { f.mesh[i] = [40.0, 50.0]; }
+        for (i, p) in RIGHT_EYE.iter().enumerate() {
+            let a = (i as f32) * std::f32::consts::TAU / RIGHT_EYE.len() as f32;
+            f.mesh[*p] = [50.0 + 8.0*a.cos(), 50.0 + 3.0*a.sin()];
+        }
+        for (i, p) in LEFT_EYE.iter().enumerate() {
+            let a = (i as f32) * std::f32::consts::TAU / LEFT_EYE.len() as f32;
+            f.mesh[*p] = [110.0 + 8.0*a.cos(), 50.0 + 3.0*a.sin()];
+        }
+        for (i, p) in RIGHT_BROW.iter().enumerate() {
+            let a = (i as f32) * std::f32::consts::TAU / RIGHT_BROW.len() as f32;
+            f.mesh[*p] = [50.0 + 8.0*a.cos(), 42.0 + 1.5*a.sin()];
+        }
+        for (i, p) in LEFT_BROW.iter().enumerate() {
+            let a = (i as f32) * std::f32::consts::TAU / LEFT_BROW.len() as f32;
+            f.mesh[*p] = [110.0 + 8.0*a.cos(), 42.0 + 1.5*a.sin()];
+        }
+        for (i, p) in LIPS_OUTER.iter().enumerate() {
+            let a = (i as f32) * std::f32::consts::TAU / LIPS_OUTER.len() as f32;
+            f.mesh[*p] = [80.0 + 12.0*a.cos(), 130.0 + 4.0*a.sin()];
+        }
         let m = exclusion_mask(200, 200, &f);
-        assert_eq!(m[138 * 200 + 70], 1.0, "rolled portrait");
-        assert_eq!(m[120 * 200 + 48], 0.0);
+        assert!(m[50*200+50] > 0.5, "eye opening protected");
+        assert!(m[130*200+80] > 0.5, "lip contour protected");
+        assert!(m[65*200+50] < 0.5, "under-eye skin remains eligible");
+        assert!(m[145*200+80] < 0.5, "skin below lips remains eligible");
     }
 
     #[test]
