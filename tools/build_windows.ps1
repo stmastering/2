@@ -52,6 +52,8 @@ try {
         Copy-Item $CliExe (Join-Path $Stage "RetouchStudio-cli.exe")
         Copy-Item (Join-Path $Root "tools\RetouchStudio-OpenGL.cmd") $Stage
         Copy-Item (Join-Path $Root "README.txt") $Stage
+        Copy-Item (Join-Path $Root "tools\\download_bisenet_model.ps1") (Join-Path $Stage "Download-BiSeNet-Model.ps1")
+        Copy-Item (Join-Path $Root "BISeNET_EXPERIMENT_RU.md") (Join-Path $Stage "BISeNET_EXPERIMENT_RU.md")
         Copy-Item (Join-Path $Root "AUDIT_RU.md") $Stage
         if (Test-Path (Join-Path $Root "TRAINING_REPORT_RU.md")) { Copy-Item (Join-Path $Root "TRAINING_REPORT_RU.md") $Stage }
 
@@ -65,6 +67,12 @@ try {
         $ScrfdHash = (Get-FileHash -LiteralPath $ScrfdPath -Algorithm SHA256).Hash.ToLowerInvariant()
         if ($ScrfdHash -ne "041f73f47371333d1d17a6fee6c8ab4e6aecabefe398ff32cca4e2d5eaee0af9") {
             throw "SHA-256 mismatch for SCRFD model: $ScrfdHash"
+        }
+
+        $BiSeNetPath = Join-Path $Root "models\\face_parsing_resnet18_v2.onnx"
+        if (Test-Path -LiteralPath $BiSeNetPath) {
+            Copy-Item -LiteralPath $BiSeNetPath -Destination (Join-Path $FaceModelDir "face_parsing_resnet18_v2.onnx")
+            Write-Host "Packaged optional BiSeNet ResNet18 v2 model."
         }
 
         $LandmarkerPath = Join-Path $FaceModelDir "face_landmarker.task"
@@ -102,7 +110,10 @@ try {
             "MediaPipe Face Landmarker: Google model, Apache-2.0.",
             "Source: https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
             "SHA-256: $LandmarkerHash",
-            "MediaPipe Tasks C API runtime: official mediapipe 0.10.35 Windows x64 wheel; SHA-256 verified."
+            "MediaPipe Tasks C API runtime: official mediapipe 0.10.35 Windows x64 wheel; SHA-256 verified.",
+            "BiSeNet Face Parsing ResNet18 v2 is optional and is not downloaded by the build.",
+            "BiSeNet weights are trained on CelebAMask-HQ (non-commercial research terms).",
+            "Source: https://github.com/yakhyo/face-parsing"
         ) | Set-Content -LiteralPath (Join-Path $FaceModelDir "FACE-MODELS-LICENSE.txt") -Encoding utf8
 
         $NugetName = "microsoft.ml.onnxruntime.$OnnxRuntimeVersion.nupkg"
