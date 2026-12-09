@@ -8,9 +8,16 @@ on:
   push:
     branches:
       - main
-      - "feature/**"
-    tags:
-      - "retouch-v*"
+    paths:
+      - ".github/workflows/windows-build.yml"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "src/**"
+      - "models/**"
+      - "tools/build_windows.ps1"
+      - "tools/RetouchStudio-OpenGL.cmd"
+      - "README.txt"
+      - "AUDIT_RU.md"
 
 permissions:
   contents: read
