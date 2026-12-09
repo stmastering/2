@@ -7,6 +7,7 @@ pub mod facedet;
 pub mod filters;
 pub mod glow;
 pub mod heal;
+pub mod inpaint;
 pub mod img;
 pub mod lesion_model;
 pub mod pipeline;
