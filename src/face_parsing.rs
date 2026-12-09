@@ -8,7 +8,7 @@ use std::sync::{Mutex, OnceLock};
 
 const SIDE: usize = 512;
 const CLASSES: usize = 19;
-const SKIN_CLASS: usize = 1;
+const SKIN_CLASSES: [usize; 2] = [1, 10];
 static SESSION: OnceLock<Result<Mutex<Session>, String>> = OnceLock::new();
 
 fn model_path() -> Result<std::path::PathBuf, String> {
@@ -69,7 +69,8 @@ pub fn skin_mask(img: &Img, face: &Face) -> Result<Vec<f32>, String> {
     // hairline/forehead, chin and cheeks even for tilted/profile detections.
     let box_w = face.fw * img.w as f32;
     let box_h = face.fh * img.w as f32;
-    let side = (box_w.max(box_h) * 1.35).ceil().max(64.0) as usize;
+    let eye_dist = crate::face::Geometry::of(face).eye_dist;
+    let side = (box_w * 1.65).max(box_h * 1.50).max(eye_dist * 3.60).ceil().max(64.0) as usize;
     let centre_x = face.cx * img.w as f32;
     let centre_y = face.cy * img.w as f32;
     let left = centre_x - side as f32 * 0.5;
@@ -94,7 +95,7 @@ pub fn skin_mask(img: &Img, face: &Face) -> Result<Vec<f32>, String> {
         for x in x0..x1 {
             let mx = (((x as f32 + 0.5 - left) / side as f32) * SIDE as f32).floor().clamp(0.0, (SIDE - 1) as f32) as usize;
             let my = (((y as f32 + 0.5 - top) / side as f32) * SIDE as f32).floor().clamp(0.0, (SIDE - 1) as f32) as usize;
-            if labels[my * SIDE + mx] as usize == SKIN_CLASS {
+            if SKIN_CLASSES.contains(&(labels[my * SIDE + mx] as usize)) {
                 mask[y * img.w + x] = 1.0;
             }
         }
@@ -108,7 +109,7 @@ mod tests {
     #[test]
     fn semantic_class_ids_match_upstream_model_contract() {
         assert_eq!(CLASSES, 19);
-        assert_eq!(SKIN_CLASS, 1);
+        assert_eq!(SKIN_CLASSES, [1, 10]);
         assert_eq!(SIDE * SIDE, 262_144);
     }
     #[test]
