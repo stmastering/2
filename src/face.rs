@@ -18,7 +18,7 @@ const BROW_OFFSET: f32 = 0.35;
 const BROW_AXIS_X: f32 = 0.48;
 const BROW_AXIS_Y: f32 = 0.28;
 const MOUTH_AXIS_X: f32 = 0.82;
-const MOUTH_AXIS_Y: f32 = 0.30;
+const MOUTH_AXIS_Y: f32 = 0.23;
 const EDGE_MARGIN: f32 = 0.05;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
