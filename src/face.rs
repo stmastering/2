@@ -217,8 +217,6 @@ pub fn exclusion_mask_for_image(w: usize, h: usize, face: &Face, img: &crate::im
         return crate::filters::dilate(&m, w, h, 1);
     }
     let g = Geometry::of(face);
-    let lum = img.luma();
-    let local = crate::filters::blur(&lum, w, h, (g.eye_dist * 0.10).max(2.0));
     let (lab_l, lab_a, _) = crate::skin::to_lab(img);
     let mut mouth = vec![0.0; w * h];
     ellipse(&mut mouth, w, h, g.mouth_mid, (g.eye_dist * 0.16).max(2.0),
