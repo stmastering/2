@@ -129,3 +129,13 @@ Retouch Studio 0.8 — локальная ретушь кожи для Windows 1
 Разглаживание кожи
 -------------------
 Отдельный ползунок «Разглаживание кожи · чувствительность» управляет мягким edge-preserving фильтром внутри маски BiSeNet. Нулевое значение отключает разглаживание. Маска SCRFD/BiSeNet и зоны защиты глаз, бровей и губ ограничивают область воздействия. Интенсивность Heal остаётся независимой.
+
+
+ONNX model paths (optional overrides)
+-------------------------------------
+By default, the Windows build loads models from the ./models directory next to the executable.
+For custom locations, set RETOUCH_SCRFD_MODEL to the SCRFD ONNX file path and/or
+RETOUCH_BISENET_MODEL to the BiSeNet ONNX file path before launching the application.
+The application validates file presence and ONNX session/model compatibility during initialization.
+The BiSeNet skin mask uses CelebAMask-HQ classes 1 (skin), 10 (nose), and 14 (neck);
+feature exclusions for eyes, eyebrows and mouth remain applied by the existing pipeline.
