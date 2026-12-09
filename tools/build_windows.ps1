@@ -122,6 +122,12 @@ try {
             if ($null -eq $PackageZip.GetEntry("models/face_parsing_resnet18_v2.onnx")) {
                 throw "Packaged ZIP is missing the BiSeNet runtime model"
             }
+            if ($null -eq $PackageZip.GetEntry("RetouchStudio.exe")) {
+                throw "Packaged ZIP is missing RetouchStudio.exe"
+            }
+            if ($PackageZip.Entries | Where-Object { $_.FullName -match "(^|/)(RetouchStudio-cli\\.exe|retouch-cli\\.exe|RetouchStudio-OpenGL\\.cmd)$" }) {
+                throw "Package must contain the GUI executable only; CLI and launcher files are forbidden"
+            }
             if ($PackageZip.Entries | Where-Object { $_.FullName -match 'bisenet-research|\\.pt$|face_landmarker|mediapipe' }) {
                 throw "Package unexpectedly contains CLI, launcher, research or MediaPipe assets"
             }
