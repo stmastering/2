@@ -8,13 +8,19 @@ use std::sync::{Mutex, OnceLock};
 
 const SIDE: usize = 512;
 const CLASSES: usize = 19;
-const SKIN_CLASSES: [usize; 2] = [1, 10];
+// CelebAMask-HQ labels: 1=skin, 10=nose, 14=neck.
+// Hair, brows, eyes, lips, teeth and accessories remain excluded.
+const SKIN_CLASSES: [usize; 3] = [1, 10, 14];
 static SESSION: OnceLock<Result<Mutex<Session>, String>> = OnceLock::new();
 
 fn model_path() -> Result<std::path::PathBuf, String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let path = exe.parent().ok_or("executable has no parent directory")?
-        .join("models").join("face_parsing_resnet18_v2.onnx");
+    let path = if let Some(configured) = std::env::var_os("RETOUCH_BISENET_MODEL") {
+        std::path::PathBuf::from(configured)
+    } else {
+        std::env::current_exe().map_err(|e| e.to_string())?
+            .parent().ok_or("executable has no parent directory")?
+            .join("models").join("face_parsing_resnet18_v2.onnx")
+    };
     if !path.is_file() {
         return Err(format!("BiSeNet model not found: {}. Run Download-BiSeNet-Model.ps1", path.display()));
     }
@@ -109,7 +115,7 @@ mod tests {
     #[test]
     fn semantic_class_ids_match_upstream_model_contract() {
         assert_eq!(CLASSES, 19);
-        assert_eq!(SKIN_CLASSES, [1, 10]);
+        assert_eq!(SKIN_CLASSES, [1, 10, 14]);
         assert_eq!(SIDE * SIDE, 262_144);
     }
     #[test]
