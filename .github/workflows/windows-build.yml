@@ -12,6 +12,8 @@ on:
       - main
       - feature/mesh-contour-skin-mask
       - feature/single-portrait-detection-fix
+      - fix/clear-stale-mask-on-photo-load
+      - feature/single-portrait-detection-fix
     paths:
       - ".github/workflows/windows-build.yml"
       - "Cargo.toml"
