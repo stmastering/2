@@ -49,7 +49,6 @@ pub fn predict(img: &Img) -> Result<Vec<u8>, String> {
         .lock().map_err(|e| e.to_string())?;
     let tensor = Tensor::from_array(([1, 3, SIDE, SIDE], input)).map_err(|e| e.to_string())?;
     let outputs = session.run(ort::inputs![tensor]).map_err(|e| e.to_string())?;
-    if outputs.is_empty() { return Err("BiSeNet returned no output tensors".into()); }
     let (shape, values) = outputs[0].try_extract_tensor::<f32>().map_err(|e| e.to_string())?;
     if shape.len() != 4 || shape[0] != 1 || shape[1] != CLASSES as i64 || shape[2] != SIDE as i64 || shape[3] != SIDE as i64 {
         return Err(format!("Unexpected BiSeNet output shape: {shape:?}"));
