@@ -208,18 +208,15 @@ pub(crate) fn masks_with_protection(img: &Img, faces: &[Face], soft_all: Plane, 
 
     // BiSeNet is the primary facial-skin segmentation: unlike the old
     // eroded landmark oval, its skin class reaches the hairline/forehead and chin.
-    // MediaPipe Selfie Multiclass remains an optional conservative veto only.
     let mut clean = vec![0f32; n];
     let mut soft = vec![0f32; n];
     for f in &usable {
         let parsed = crate::face_parsing::skin_mask(img, f)?;
-        let veto = if protect { Some(crate::semantic::infer(img, f)?) } else { None };
         let sigma = (face::Geometry::of(f).eye_dist * 0.012).max(1.0);
         let feathered = blur(&parsed, w, h, sigma);
         clean.par_iter_mut().zip(soft.par_iter_mut()).enumerate().for_each(|(i, (c, s))| {
-            let keep = veto.as_ref().map_or(1.0, |v| v.at(i, w));
-            *c = (*c).max(parsed[i] * keep);
-            *s = (*s).max(feathered[i] * keep);
+            *c = (*c).max(parsed[i]);
+            *s = (*s).max(feathered[i]);
         });
     }
 
