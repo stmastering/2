@@ -25,7 +25,7 @@ Retouch Studio 0.8 — локальная ретушь кожи для Windows 1
   • Поддерживаются одиночные портреты и групповые фотографии: одновременно
     обрабатывается до 12 лиц. На кадрах высокого разрешения (в том числе
     24–45 Мп) SCRFD ищет лица по перекрывающимся фрагментам 1024×1024, а не
-    уменьшает весь оригинал до одного превью. MediaPipe уточняет до 478
+    уменьшает весь оригинал до одного превью. BiSeNet + MediaPipe уточняет до 478
     ориентиров на найденном лице. Для каждого лица строится своя защитная
     область; маски объединяются, а семантический фильтр отдельно защищает
     волосы, бороды, одежду и фон. Если лицо не найдено, ретушь не применяется:
@@ -124,3 +124,18 @@ Retouch Studio 0.8 — локальная ретушь кожи для Windows 1
   .github/workflows/windows-build.yml (автоматически при push в рабочую ветку и при PR в main).
   Техническая оценка внешних моделей aoguai и ограничения их подключения:
   AOGUAI_INTEGRATION_RU.md.
+
+
+Разглаживание кожи
+-------------------
+Отдельный ползунок «Разглаживание кожи · чувствительность» управляет мягким edge-preserving фильтром внутри маски BiSeNet. Нулевое значение отключает разглаживание. Маска SCRFD/BiSeNet и зоны защиты глаз, бровей и губ ограничивают область воздействия. Интенсивность Heal остаётся независимой.
+
+
+ONNX model paths (optional overrides)
+-------------------------------------
+By default, the Windows build loads models from the ./models directory next to the executable.
+For custom locations, set RETOUCH_SCRFD_MODEL to the SCRFD ONNX file path and/or
+RETOUCH_BISENET_MODEL to the BiSeNet ONNX file path before launching the application.
+The application validates file presence and ONNX session/model compatibility during initialization.
+The BiSeNet skin mask uses CelebAMask-HQ classes 1 (skin) and 2 (nose);
+feature exclusions for eyes, eyebrows and mouth remain applied by the existing pipeline.

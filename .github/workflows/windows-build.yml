@@ -7,20 +7,23 @@ on:
       - main
       - feature/mesh-contour-skin-mask
       - feature/single-portrait-detection-fix
+      - fix/clear-stale-mask-on-photo-load
+      - feature/mediapipe-depth-diagnostics
   push:
     branches:
       - main
       - feature/mesh-contour-skin-mask
       - feature/single-portrait-detection-fix
       - fix/clear-stale-mask-on-photo-load
-      - feature/single-portrait-detection-fix
+      - feature/mediapipe-depth-diagnostics
+      - feature/bisenet-face-parsing-experiment
     paths:
       - ".github/workflows/windows-build.yml"
       - "Cargo.toml"
       - "Cargo.lock"
       - "src/**"
       - "models/**"
-      - "tools/build_windows.ps1"
+      - "tools/**"
       - "tools/RetouchStudio-OpenGL.cmd"
       - "README.txt"
       - "AUDIT_RU.md"
