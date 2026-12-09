@@ -202,6 +202,7 @@ pub fn exclusion_mask_for_image(w: usize, h: usize, face: &Face, img: &crate::im
         let g = Geometry::of(face);
         let lip_edge = crate::filters::dilate(&m, w, h, ((g.eye_dist * 0.012).round() as usize).max(1));
         let lum = img.luma();
+        let local = crate::filters::blur(&lum, w, h, (g.eye_dist * 0.08).max(2.0));
         let (lab_l, lab_a, _) = crate::skin::to_lab(img);
         for i in 0..m.len() {
             if lip_edge[i] > 0.5 && lab_a[i] > 8.0 && lab_l[i] > 12.0 && lab_l[i] < 88.0 {
