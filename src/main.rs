@@ -596,7 +596,7 @@ impl App {
                         let col = if !self.writing { BTN_ACCENT } else { BTN };
                         let close = ui.put(corner, egui::Button::new(RichText::new("×").size(17.0).strong())
                             .fill(col)
-                            .stroke(egui::Stroke::new(1.0, Color32::from_rgb(70, 76, 86))));
+                            .stroke(egui::Stroke::new(1.0_f32, Color32::from_rgb(70, 76, 86))));
                         let over_close = close.contains_pointer();
                         if close.on_hover_text(if self.writing { "Недоступно во время сохранения" } else { "Убрать из очереди (файл останется на диске)" }).clicked() && !self.writing {
                             remove = Some(i);
