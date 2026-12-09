@@ -153,3 +153,14 @@ These are diagnostic environment overrides, not recommended everyday presets.
 The optional Glowlytics YOLO source remains disabled by default because evaluation
 on the project's 39 paired images showed substantially lower AP than the calibrated
 native detector. Native Heal remains the primary detector and repair method.
+
+
+Size-aware native defect repair
+-------------------------------
+The experimental precision branch now assigns conservative repair profiles by
+connected-component diameter. Tiny spots use a tighter context radius and retain
+more high-frequency texture; medium spots use the calibrated default profile;
+larger accepted spots use a wider lighting context and softer feather.
+All sizes still use the existing native local-lighting reconstruction. This is
+not yet Telea or MI-GAN, and no unverified model weights or new runtime
+dependencies are included. The stable branch is unchanged.
