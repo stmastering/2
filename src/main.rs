@@ -35,7 +35,7 @@ type ThumbJob = (PathBuf, Arc<AtomicBool>);
 enum Ev {
     Thumb { path: PathBuf, w: usize, h: usize, rgba: Vec<u8> },
     Loaded { gen: u64, path: PathBuf, w: usize, h: usize, fw: u32, fh: u32, rgba: Vec<u8> },
-    Result { gen: u64, rgba: Vec<u8>, mask_rgba: Option<Vec<u8>>, defects: usize, ms: u128, face_found: bool, warning: Option<String> },
+    Result { gen: u64, rgba: Vec<u8>, mask_rgba: Option<Vec<u8>>, depth_rgba: Option<Vec<u8>>, defects: usize, ms: u128, face_found: bool, warning: Option<String> },
     Cancelled { gen: u64 },
     LoadError { gen: u64, message: String },
     Done(String),
@@ -50,6 +50,57 @@ fn unique(dir: &Path, stem: &str) -> PathBuf {
         n += 1;
     }
     p
+}
+
+fn depth_overlay_rgba(w: usize, h: usize, faces: &[Face]) -> Option<Vec<u8>> {
+    if w == 0 || h == 0 { return None; }
+    let mut rgba = vec![0u8; w * h * 4];
+    let mut drawn = false;
+
+    for face in faces {
+        let count = usize::from(face.mesh_len).min(face.mesh.len());
+        if count < 468 { continue; }
+        // Normalize independently per face, using robust percentiles so a few
+        // unstable landmarks cannot flatten the diagnostic colour range.
+        let mut depths: Vec<f32> = face.mesh_z[..count].iter().copied().filter(|z| z.is_finite()).collect();
+        if depths.len() < 468 { continue; }
+        depths.sort_by(f32::total_cmp);
+        let low = depths[depths.len() * 5 / 100];
+        let high = depths[depths.len() * 95 / 100];
+        let span = high - low;
+        let radius = (retouch::face::Geometry::of(face).eye_dist * 0.012).round().clamp(1.0, 3.0) as i32;
+
+        for i in 0..count {
+            let point = face.mesh[i];
+            let z = face.mesh_z[i];
+            if !point[0].is_finite() || !point[1].is_finite() || !z.is_finite() { continue; }
+            let x = point[0].round() as i32;
+            let y = point[1].round() as i32;
+            let t = if span > 1.0e-6 { ((z - low) / span).clamp(0.0, 1.0) } else { 0.5 };
+            let (r, g, b) = if t < 0.5 {
+                let k = t * 2.0;
+                (30.0 + 30.0 * k, 90.0 + 140.0 * k, 235.0 - 65.0 * k)
+            } else {
+                let k = (t - 0.5) * 2.0;
+                (60.0 + 190.0 * k, 230.0 - 160.0 * k, 170.0 - 115.0 * k)
+            };
+            for dy in -radius..=radius {
+                for dx in -radius..=radius {
+                    if dx * dx + dy * dy > radius * radius { continue; }
+                    let px = x + dx;
+                    let py = y + dy;
+                    if px < 0 || py < 0 || px >= w as i32 || py >= h as i32 { continue; }
+                    let offset = (py as usize * w + px as usize) * 4;
+                    rgba[offset] = r.round() as u8;
+                    rgba[offset + 1] = g.round() as u8;
+                    rgba[offset + 2] = b.round() as u8;
+                    rgba[offset + 3] = 220;
+                    drawn = true;
+                }
+            }
+        }
+    }
+    drawn.then_some(rgba)
 }
 
 fn params(s: f32, acne: bool) -> Params {
@@ -145,10 +196,10 @@ fn worker(rx: Receiver<Job>, tx: Sender<Ev>, ctx: egui::Context, max_side: u32) 
                     prepare_selected(&mut preview, &mut prep, &mut cache, protect);
                     let p = prep.as_ref().ok_or(retouch::Cancelled)?;
                     let o = pipeline::run(p, &params(s, acne), &mut cache, &ctl)?;
-                    Ok::<_, retouch::Cancelled>((o, p.faces.iter().any(Face::has_landmarks), warning(p)))
+                    Ok::<_, retouch::Cancelled>((o, p.faces.iter().any(Face::has_landmarks), warning(p), depth_overlay_rgba(p.img.w, p.img.h, &p.faces)))
                 })();
                 match result {
-                    Ok((o, face_found, warning)) if ctl.check().is_ok() => send(Ev::Result { gen, rgba: o.img.to_rgba8(), mask_rgba: o.heal_mask.as_ref().map(|m| { let mut px = Vec::with_capacity(m.len() * 4); for &a in m.iter() { px.extend_from_slice(&[255, 54, 38, (a.clamp(0.0, 1.0) * 170.0) as u8]); } px }), defects: o.defects, ms: t.elapsed().as_millis(), face_found, warning }),
+                    Ok((o, face_found, warning, depth_rgba)) if ctl.check().is_ok() => send(Ev::Result { gen, rgba: o.img.to_rgba8(), mask_rgba: o.heal_mask.as_ref().map(|m| { let mut px = Vec::with_capacity(m.len() * 4); for &a in m.iter() { px.extend_from_slice(&[255, 54, 38, (a.clamp(0.0, 1.0) * 170.0) as u8]); } px }), depth_rgba, defects: o.defects, ms: t.elapsed().as_millis(), face_found, warning }),
                     _ => send(Ev::Cancelled { gen }),
                 }
             }
@@ -223,6 +274,8 @@ struct App {
     res: Option<egui::TextureHandle>,
     mask_tex: Option<egui::TextureHandle>,
     show_mask: bool,
+    depth_tex: Option<egui::TextureHandle>,
+    show_depth: bool,
     mask_opacity: f32,
     size: (usize, usize),
     full_size: (u32, u32),
@@ -285,7 +338,7 @@ impl App {
         std::thread::spawn(move || worker(wrx, wtx, ctx, max_side));
         let mut app = App {
             tx, thumbs, rx, ctl: Ctl::new(), items: vec![], sel: None, strength: 0.45, healed: false, protect: true, acne: false, gen: 0, busy: false, writing: false, last_change: None,
-            orig: None, res: None, mask_tex: None, show_mask: false, mask_opacity: 0.68, size: (0, 0), full_size: (0, 0), status: "Нет выбранного файла".into(), show_orig: false, zoom: 1.0,
+            orig: None, res: None, mask_tex: None, show_mask: false, depth_tex: None, show_depth: false, mask_opacity: 0.68, size: (0, 0), full_size: (0, 0), status: "Нет выбранного файла".into(), show_orig: false, zoom: 1.0,
             pan: egui::Vec2::ZERO, fit: true, cur: None,
             #[cfg(test)]
             close_rects: Vec::new(),
@@ -339,6 +392,8 @@ impl App {
         // overlay visible while the next image is loading or after a load error.
         self.mask_tex = None;
         self.show_mask = false;
+        self.depth_tex = None;
+        self.show_depth = false;
         self.size = (0, 0);
         self.full_size = (0, 0);
         self.cur = None;
@@ -450,10 +505,11 @@ impl App {
                     self.status = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
                     self.run();
                 }
-                Ev::Result { gen, rgba, mask_rgba, defects, ms, face_found, warning } => {
+                Ev::Result { gen, rgba, mask_rgba, depth_rgba, defects, ms, face_found, warning } => {
                     if gen == self.gen {
                         self.res = Some(tex(ctx, "res", self.size.0, self.size.1, &rgba));
                         self.mask_tex = mask_rgba.map(|pixels| tex(ctx, "heal-mask", self.size.0, self.size.1, &pixels));
+                        self.depth_tex = depth_rgba.map(|pixels| tex(ctx, "mediapipe-depth-z", self.size.0, self.size.1, &pixels));
                         self.busy = false;
                         self.status = if let Some(message) = warning { message.into() } else if face_found { if defects == 0 { format!("Лицо обнаружено · пятна не найдены · {:.1} с{}", ms as f32 / 1000.0, if self.protect { " · защита MediaPipe" } else { "" }) } else { format!("Исправлено пятен: {defects} · {:.1} с{}", ms as f32 / 1000.0, if self.protect { " · защита MediaPipe" } else { "" }) } } else if self.protect { "Лицо не обнаружено — Heal пропущен".into() } else { format!("Лицо не обнаружено · обработка по маске кожи · пятен: {defects}").into() };
                     }
@@ -521,6 +577,7 @@ impl App {
                         self.show_orig = !self.show_orig;
                     }
                     if button(ui, "Маска Heal", self.show_mask, loaded && self.mask_tex.is_some()).on_hover_text("Показать точную область и мягкие края коррекции Heal").clicked() { self.show_mask = !self.show_mask; }
+                    if button(ui, "Глубина Z", self.show_depth, loaded && self.depth_tex.is_some()).on_hover_text("Диагностика относительной Z-координаты MediaPipe по 478 ориентирам; не миллиметры и не влияет на ретушь").clicked() { self.show_depth = !self.show_depth; }
                     if self.show_mask {
                         ui.spacing_mut().slider_width = 62.0;
                         ui.add(egui::Slider::new(&mut self.mask_opacity, 0.10..=1.0).show_value(false).text("Прозрачность"));
@@ -661,6 +718,7 @@ impl App {
                 let t = if self.show_orig { orig } else { self.res.as_ref().unwrap_or(orig) };
                 ui.painter_at(canvas).image(t.id(), r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
                 if self.show_mask { if let Some(mask) = &self.mask_tex { ui.painter_at(canvas).image(mask.id(), r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::from_white_alpha((self.mask_opacity.clamp(0.0, 1.0) * 255.0) as u8)); } }
+                if self.show_depth { if let Some(depth) = &self.depth_tex { ui.painter_at(canvas).image(depth.id(), r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE); } }
             } else {
                 painter.text(rect.center() - egui::vec2(0.0, 150.0), egui::Align2::CENTER_CENTER, "Простая ретушь. Ничего лишнего.", egui::FontId::proportional(26.0), Color32::WHITE);
                 painter.text(rect.center() - egui::vec2(0.0, 95.0), egui::Align2::CENTER_CENTER, "Откройте JPEG, PNG или TIFF либо перетащите файлы в окно.\nАвтоматическая ретушь убирает воспалённые пятна и сохраняет текстуру кожи.", egui::FontId::proportional(17.0), MUTED);
@@ -786,6 +844,8 @@ mod tests {
             res: None,
             mask_tex: None,
             show_mask: false,
+            depth_tex: None,
+            show_depth: false,
             size: (0, 0),
             full_size: (0, 0),
             status: "Нет выбранного файла".into(),
@@ -801,16 +861,33 @@ mod tests {
     }
 
     #[test]
+    fn depth_overlay_requires_dense_mesh_and_uses_landmark_z() {
+        let mut face = Face::from_landmarks([[120.0, 50.0], [40.0, 50.0], [80.0, 90.0], [100.0, 130.0], [60.0, 130.0]], 0.9, 200);
+        face.mesh_len = 478;
+        for i in 0..478 {
+            face.mesh[i] = [20.0 + (i % 40) as f32 * 3.0, 20.0 + (i / 40) as f32 * 3.0];
+            face.mesh_z[i] = i as f32 / 478.0;
+        }
+        let rgba = depth_overlay_rgba(200, 200, &[face]).expect("dense Z mesh should render");
+        assert_eq!(rgba.len(), 200 * 200 * 4);
+        assert!(rgba.chunks_exact(4).any(|px| px[3] > 0), "landmark samples must be visible");
+        assert!(depth_overlay_rgba(200, 200, &[Face::empty()]).is_none(), "five-point fallback has no Z mesh");
+    }
+
+    #[test]
     fn selecting_a_new_photo_clears_the_previous_mask_overlay() {
         let (mut app, _ctx) = headless(2);
         app.sel = Some(0);
         app.show_mask = true;
+        app.show_depth = true;
+        app.depth_tex = None;
         app.size = (640, 480);
         app.full_size = (1280, 960);
 
         app.reset_view();
 
         assert!(!app.show_mask, "старую красную маску нельзя показывать на новом фото");
+        assert!(!app.show_depth, "диагностический слой Z нельзя переносить на новое фото");
         assert_eq!(app.size, (0, 0), "размер старой маски должен сбрасываться");
         assert_eq!(app.full_size, (0, 0), "размер старого кадра должен сбрасываться");
     }

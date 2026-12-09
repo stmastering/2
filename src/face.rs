@@ -30,13 +30,15 @@ pub struct Face {
     pub contour_len: u8,
     /// All 468/478 MediaPipe Face Mesh landmarks in image pixel coordinates.
     pub mesh: [[f32; 2]; 478],
+    /// MediaPipe relative Z values for the same 478 landmarks (not metric depth).
+    pub mesh_z: [f32; 478],
     pub mesh_len: u16,
     pub score: f32,
 }
 
 impl Face {
     pub fn empty() -> Face {
-        Face { cx: 0.5, cy: 0.4, fw: 0.3, fh: 0.4, angle: 0.0, landmarks: [[0.0; 2]; 5], contour: [[0.0; 2]; 36], contour_len: 0, mesh: [[0.0; 2]; 478], mesh_len: 0, score: 0.0 }
+        Face { cx: 0.5, cy: 0.4, fw: 0.3, fh: 0.4, angle: 0.0, landmarks: [[0.0; 2]; 5], contour: [[0.0; 2]; 36], contour_len: 0, mesh: [[0.0; 2]; 478], mesh_z: [0.0; 478], mesh_len: 0, score: 0.0 }
     }
 
     /// Есть ли достоверные точки (без них зоны исключения строить нельзя).
@@ -61,6 +63,7 @@ impl Face {
             contour: [[0.0; 2]; 36],
             contour_len: 0,
             mesh: [[0.0; 2]; 478],
+            mesh_z: [0.0; 478],
             mesh_len: 0,
             score,
         }
@@ -383,7 +386,7 @@ pub fn detect(skin: &[f32], w: usize, h: usize) -> Face {
     }
     let cx = if cnt > 0.0 { sum / cnt } else { w as f32 / 2.0 };
     let cy = top as f32 + fh_px / 2.0;
-    Face { cx: cx / wf, cy: cy / wf, fw: fw_px / wf, fh: fh_px / wf, angle: 0.0, landmarks: [[0.0; 2]; 5], contour: [[0.0; 2]; 36], contour_len: 0, mesh: [[0.0; 2]; 478], mesh_len: 0, score: 0.0 }
+    Face { cx: cx / wf, cy: cy / wf, fw: fw_px / wf, fh: fh_px / wf, angle: 0.0, landmarks: [[0.0; 2]; 5], contour: [[0.0; 2]; 36], contour_len: 0, mesh: [[0.0; 2]; 478], mesh_z: [0.0; 478], mesh_len: 0, score: 0.0 }
 }
 
 #[cfg(test)]
@@ -393,6 +396,12 @@ mod tests {
     fn demo_face() -> Face {
         let lm = [[120.0, 50.0], [40.0, 50.0], [80.0, 90.0], [100.0, 130.0], [60.0, 130.0]];
         Face::from_landmarks(lm, 0.9, 200)
+    }
+
+    #[test]
+    fn mesh_depth_defaults_to_zero_without_a_dense_landmarker() {
+        let face = Face::from_landmarks([[120.0, 50.0], [40.0, 50.0], [80.0, 90.0], [100.0, 130.0], [60.0, 130.0]], 0.9, 200);
+        assert!(face.mesh_z.iter().all(|z| *z == 0.0));
     }
 
     #[test]
