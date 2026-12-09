@@ -139,3 +139,17 @@ RETOUCH_BISENET_MODEL to the BiSeNet ONNX file path before launching the applica
 The application validates file presence and ONNX session/model compatibility during initialization.
 The BiSeNet skin mask uses CelebAMask-HQ classes 1 (skin), 10 (nose), and 14 (neck);
 feature exclusions for eyes, eyebrows and mouth remain applied by the existing pipeline.
+
+
+Experimental defect-size tuning (advanced)
+------------------------------------------
+The calibrated Heal detector keeps its release defaults. For controlled tests,
+the connected-component limits can be overridden before launch:
+  HEAL_MIN_AREA       minimum component area in pixels (default 3)
+  HEAL_MAX_AREA       maximum component area in pixels (default: scale-derived)
+  HEAL_MAX_DIAMETER   maximum component bounding-box diameter (default: scale-derived)
+Values are clamped to safe bounds; maximum area is never lower than minimum area.
+These are diagnostic environment overrides, not recommended everyday presets.
+The optional Glowlytics YOLO source remains disabled by default because evaluation
+on the project's 39 paired images showed substantially lower AP than the calibrated
+native detector. Native Heal remains the primary detector and repair method.
