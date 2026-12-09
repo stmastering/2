@@ -35,7 +35,7 @@ type ThumbJob = (PathBuf, Arc<AtomicBool>);
 enum Ev {
     Thumb { path: PathBuf, w: usize, h: usize, rgba: Vec<u8> },
     Loaded { gen: u64, path: PathBuf, w: usize, h: usize, fw: u32, fh: u32, rgba: Vec<u8> },
-    Result { gen: u64, rgba: Vec<u8>, mask_rgba: Option<Vec<u8>>, depth_rgba: Option<Vec<u8>>, defects: usize, ms: u128, face_found: bool, warning: Option<String> },
+    Result { gen: u64, rgba: Vec<u8>, mask_rgba: Option<Vec<u8>>, defects: usize, ms: u128, face_found: bool, warning: Option<String> },
     Cancelled { gen: u64 },
     LoadError { gen: u64, message: String },
     Done(String),
@@ -50,57 +50,6 @@ fn unique(dir: &Path, stem: &str) -> PathBuf {
         n += 1;
     }
     p
-}
-
-fn depth_overlay_rgba(w: usize, h: usize, faces: &[Face]) -> Option<Vec<u8>> {
-    if w == 0 || h == 0 { return None; }
-    let mut rgba = vec![0u8; w * h * 4];
-    let mut drawn = false;
-
-    for face in faces {
-        let count = usize::from(face.mesh_len).min(face.mesh.len());
-        if count < 468 { continue; }
-        // Normalize independently per face, using robust percentiles so a few
-        // unstable landmarks cannot flatten the diagnostic colour range.
-        let mut depths: Vec<f32> = face.mesh_z[..count].iter().copied().filter(|z| z.is_finite()).collect();
-        if depths.len() < 468 { continue; }
-        depths.sort_by(f32::total_cmp);
-        let low = depths[depths.len() * 5 / 100];
-        let high = depths[depths.len() * 95 / 100];
-        let span = high - low;
-        let radius = (retouch::face::Geometry::of(face).eye_dist * 0.012).round().clamp(1.0, 3.0) as i32;
-
-        for i in 0..count {
-            let point = face.mesh[i];
-            let z = face.mesh_z[i];
-            if !point[0].is_finite() || !point[1].is_finite() || !z.is_finite() { continue; }
-            let x = point[0].round() as i32;
-            let y = point[1].round() as i32;
-            let t = if span > 1.0e-6 { ((z - low) / span).clamp(0.0, 1.0) } else { 0.5 };
-            let (r, g, b) = if t < 0.5 {
-                let k = t * 2.0;
-                (30.0 + 30.0 * k, 90.0 + 140.0 * k, 235.0 - 65.0 * k)
-            } else {
-                let k = (t - 0.5) * 2.0;
-                (60.0 + 190.0 * k, 230.0 - 160.0 * k, 170.0 - 115.0 * k)
-            };
-            for dy in -radius..=radius {
-                for dx in -radius..=radius {
-                    if dx * dx + dy * dy > radius * radius { continue; }
-                    let px = x + dx;
-                    let py = y + dy;
-                    if px < 0 || py < 0 || px >= w as i32 || py >= h as i32 { continue; }
-                    let offset = (py as usize * w + px as usize) * 4;
-                    rgba[offset] = r.round() as u8;
-                    rgba[offset + 1] = g.round() as u8;
-                    rgba[offset + 2] = b.round() as u8;
-                    rgba[offset + 3] = 220;
-                    drawn = true;
-                }
-            }
-        }
-    }
-    drawn.then_some(rgba)
 }
 
 fn params(s: f32, acne: bool) -> Params {
@@ -196,10 +145,10 @@ fn worker(rx: Receiver<Job>, tx: Sender<Ev>, ctx: egui::Context, max_side: u32) 
                     prepare_selected(&mut preview, &mut prep, &mut cache, protect);
                     let p = prep.as_ref().ok_or(retouch::Cancelled)?;
                     let o = pipeline::run(p, &params(s, acne), &mut cache, &ctl)?;
-                    Ok::<_, retouch::Cancelled>((o, p.faces.iter().any(Face::has_landmarks), warning(p), depth_overlay_rgba(p.img.w, p.img.h, &p.faces)))
+                    Ok::<_, retouch::Cancelled>((o, p.faces.iter().any(Face::has_landmarks), warning(p)))
                 })();
                 match result {
-                    Ok((o, face_found, warning, depth_rgba)) if ctl.check().is_ok() => send(Ev::Result { gen, rgba: o.img.to_rgba8(), mask_rgba: o.heal_mask.as_ref().map(|m| { let mut px = Vec::with_capacity(m.len() * 4); for &a in m.iter() { px.extend_from_slice(&[255, 54, 38, (a.clamp(0.0, 1.0) * 170.0) as u8]); } px }), depth_rgba, defects: o.defects, ms: t.elapsed().as_millis(), face_found, warning }),
+                    Ok((o, face_found, warning)) if ctl.check().is_ok() => send(Ev::Result { gen, rgba: o.img.to_rgba8(), mask_rgba: o.heal_mask.as_ref().map(|m| { let mut px = Vec::with_capacity(m.len() * 4); for &a in m.iter() { px.extend_from_slice(&[255, 54, 38, (a.clamp(0.0, 1.0) * 170.0) as u8]); } px }), defects: o.defects, ms: t.elapsed().as_millis(), face_found, warning }),
                     _ => send(Ev::Cancelled { gen }),
                 }
             }
@@ -498,7 +447,7 @@ impl App {
                     self.status = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
                     self.run();
                 }
-                Ev::Result { gen, rgba, mask_rgba, depth_rgba, defects, ms, face_found, warning } => {
+                Ev::Result { gen, rgba, mask_rgba, defects, ms, face_found, warning } => {
                     if gen == self.gen {
                         self.res = Some(tex(ctx, "res", self.size.0, self.size.1, &rgba));
                         self.mask_tex = mask_rgba.map(|pixels| tex(ctx, "heal-mask", self.size.0, self.size.1, &pixels));
