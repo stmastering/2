@@ -67,48 +67,12 @@ impl Prepared {
         let (soft_all, raw, scale) = crate::skin::skin_mask(&img);
         // 2. лицо: по нему строятся зоны-исключения (глаза, брови, рот)
         let mut detector_errors = Vec::new();
-        let scrfd = crate::scrfd::detect(&img).unwrap_or_else(|e| {
+        let faces = crate::scrfd::detect(&img).unwrap_or_else(|e| {
             detector_errors.push(format!("SCRFD: {e}"));
             Vec::new()
         });
-        let dense = crate::mediapipe_face::detect(&img).unwrap_or_else(|e| {
-            detector_errors.push(format!("MediaPipe Face Landmarker: {e}"));
-            Vec::new()
-        });
-        // SCRFD provides robust face proposals; MediaPipe supplies the dense
-        // geometry. If SCRFD is unavailable or finds nothing, use MediaPipe
-        // directly rather than falling back to a second detector.
-        let faces = if scrfd.is_empty() {
-            dense
-        } else {
-            // Greedy one-to-one assignment: one MediaPipe mesh must not be
-            // reused for two nearby SCRFD boxes in a crowded group photo.
-            let mut unused: Vec<usize> = (0..dense.len()).collect();
-            let mut refined = Vec::with_capacity(scrfd.len());
-            for face in scrfd {
-                let g = crate::face::Geometry::of(&face);
-                let best = unused.iter().enumerate().filter_map(|(slot, &idx)| {
-                    let dg = crate::face::Geometry::of(&dense[idx]);
-                    let distance = (g.eye_mid.0-dg.eye_mid.0).hypot(g.eye_mid.1-dg.eye_mid.1);
-                    (distance < g.eye_dist.max(dg.eye_dist)*0.75).then_some((slot, idx, distance))
-                }).min_by(|a,b| a.2.total_cmp(&b.2));
-                if let Some((slot, idx, _)) = best {
-                    unused.swap_remove(slot);
-                    refined.push(dense[idx]);
-                } else {
-                    refined.push(face);
-                }
-            }
-            // Keep MediaPipe-only detections too: SCRFD and the landmarker
-            // complement one another on small, occluded, or profile faces.
-            for idx in unused { refined.push(dense[idx]); }
-            refined
-        };
-        // Keep the public detector contract bounded even when SCRFD and
-        // MediaPipe contribute complementary, non-overlapping proposals.
-        let mut faces = faces;
-        faces.sort_by(|a, b| b.score.total_cmp(&a.score));
-        faces.truncate(12);
+        // SCRFD is the sole face detector. Its bbox and five keypoints are
+        // passed unchanged to BiSeNet and the conservative feature exclusions.
         // 3. маски: кожа внутри лица + «настоящая кожа» по цветовому гейту
         let (skin, raw, clean, protection_error) = match crate::skin::masks_with_protection(&img, &faces, soft_all, raw, scale, protect) {
             Ok(m) => (m.soft, m.raw, m.clean, None),
