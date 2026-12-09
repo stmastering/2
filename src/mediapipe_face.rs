@@ -58,6 +58,8 @@ pub fn detect(img:&Img)->Result<Vec<Face>,String>{
         let lm=[xy(263),xy(33),xy(1),xy(291),xy(61)];
         let mut face=Face::from_landmarks(lm,0.95,img.w);
         for (dst,&idx) in face.contour.iter_mut().zip(OVAL.iter()) {*dst=xy(idx);}
+        for (i, dst) in face.mesh.iter_mut().enumerate().take(mesh.len().min(478)) { *dst = xy(i); }
+        face.mesh_len = mesh.len().min(478) as u16;
         face.contour_len=OVAL.len() as u8;
         faces.push(face);
     }
