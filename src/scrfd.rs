@@ -36,13 +36,13 @@ fn iou(a: [f32; 4], b: [f32; 4]) -> f32 {
     common / (((a[2]-a[0])*(a[3]-a[1]) + (b[2]-b[0])*(b[3]-b[1]) - common).max(1.0))
 }
 
-fn output<'a>(outputs: &'a ort::session::SessionOutputs<'_>, names: &[String]) -> Result<&'a [f32], String> {
-    for name in names {
-        if let Some(value) = outputs.get(name.as_str()) {
-            return value.try_extract_tensor::<f32>().map(|(_, data)| data).map_err(|e| e.to_string());
-        }
+fn output_at<'a>(outputs: &'a ort::session::SessionOutputs<'_>, index: usize) -> Result<&'a [f32], String> {
+    if index >= outputs.len() {
+        return Err(format!("SCRFD output #{index} missing; model returned {} outputs: {}",
+                outputs.len(), outputs.keys().collect::<Vec<_>>().join(", ")));
     }
-    Err(format!("SCRFD output missing; tried {}", names.join(", ")))
+    let value = &outputs[index];
+    value.try_extract_tensor::<f32>().map(|(_, data)| data).map_err(|e| e.to_string())
 }
 
 fn infer_view(img: &Img, offset_x: usize, offset_y: usize, full_width: usize) -> Result<Vec<Candidate>, String> {
@@ -59,11 +59,17 @@ fn infer_view(img: &Img, offset_x: usize, offset_y: usize, full_width: usize) ->
     let tensor=Tensor::from_array(([1,3,SIDE,SIDE],input)).map_err(|e|e.to_string())?;
     let outputs=session.run(ort::inputs![tensor]).map_err(|e|e.to_string())?;
     let mut candidates=Vec::new();
-    for stride in [8usize,16,32] {
-        let suffix=stride.to_string();
-        let scores=output(&outputs,&[format!("score_{suffix}"),format!("scores_{suffix}")])?;
-        let boxes=output(&outputs,&[format!("bbox_{suffix}"),format!("bboxes_{suffix}")])?;
-        let points=output(&outputs,&[format!("kps_{suffix}"),format!("landmarks_{suffix}")])?;
+    // InsightFace SCRFD exports the nine tensors in three groups:
+    // scores for strides 8/16/32, boxes for 8/16/32, then 5-point landmarks.
+    // Output names vary between ONNX exports, so use the canonical output order.
+    if outputs.len() != 9 {
+        return Err(format!("SCRFD expected 9 outputs, got {}: {}",
+            outputs.len(), outputs.keys().collect::<Vec<_>>().join(", ")));
+    }
+    for (level, stride) in [8usize,16,32].into_iter().enumerate() {
+        let scores=output_at(&outputs,level)?;
+        let boxes=output_at(&outputs,level+3)?;
+        let points=output_at(&outputs,level+6)?;
         let cells=(SIDE/stride)*(SIDE/stride);
         let anchors=cells*2;
         if scores.len()!=anchors || boxes.len()!=anchors*4 || points.len()!=anchors*10 {
