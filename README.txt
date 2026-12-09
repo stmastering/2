@@ -113,7 +113,8 @@ Retouch Studio 0.8 — локальная ретушь кожи для Windows 1
   в PowerShell из корня проекта:
     .\tools\build_windows.ps1 -OutputDirectory dist
   Скрипт запускает тесты ядра и GUI, собирает только RetouchStudio.exe,
-  добавляет необходимые модели и ONNX Runtime DLL и создаёт ZIP в dist. Также доступна сборка через GitHub Actions:
+  добавляет необходимые модели и ONNX Runtime DLL и создаёт ZIP в dist.
+  CLI и отдельный OpenGL launcher в дистрибутив не включаются. Также доступна сборка через GitHub Actions:
   .github/workflows/windows-build.yml (автоматически при push в рабочую ветку и при PR в main).
   Техническая оценка внешних моделей aoguai и ограничения их подключения:
   AOGUAI_INTEGRATION_RU.md.
