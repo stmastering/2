@@ -452,7 +452,7 @@ impl App {
                     self.status = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
                     self.run();
                 }
-                Ev::Result { gen, rgba, mask_rgba, candidate_rgba, defects, ms, face_found, warning } => {
+                Ev::Result { gen, rgba, mask_rgba, defects, ms, face_found, warning } => {
                     if gen == self.gen {
                         self.res = Some(tex(ctx, "res", self.size.0, self.size.1, &rgba));
                         self.mask_tex = mask_rgba.map(|pixels| tex(ctx, "heal-mask", self.size.0, self.size.1, &pixels));
@@ -486,11 +486,11 @@ impl App {
                 self.last_change = None;
                 self.run();
             } else {
-                ctx.request_repaint_after(Duration::from_millis(50));
+                ctx.request_repaint_after(Duration::from_millis(80));
             }
         }
         if self.busy {
-            ctx.request_repaint_after(Duration::from_millis(50));
+            ctx.request_repaint_after(Duration::from_millis(80));
         }
 
         // Прямоугольники кнопок верхней панели — только для headless-тестов.
@@ -779,7 +779,7 @@ mod tests {
                 })
                 .collect(),
             sel: None,
-            strength: 0.45,
+            strength: 0.55,
             smoothing: 0.0,
             mask_opacity: 0.68,
             healed: false,
