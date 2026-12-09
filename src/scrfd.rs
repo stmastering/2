@@ -30,6 +30,27 @@ fn init() -> Result<Mutex<Session>, String> {
 #[derive(Clone, Copy)]
 struct Candidate { bounds: [f32; 4], face: Face }
 
+/// Reject detector proposals whose box and five landmarks disagree.
+/// The margin is deliberately generous for profiles and partial crops.
+fn plausible_face_box(bounds: [f32; 4], lm: &[[f32; 2]; 5]) -> bool {
+    if bounds.iter().any(|v| !v.is_finite()) || bounds[2] <= bounds[0] || bounds[3] <= bounds[1]
+        || lm.iter().flatten().any(|v| !v.is_finite()) {
+        return false;
+    }
+    let (bw, bh) = (bounds[2] - bounds[0], bounds[3] - bounds[1]);
+    let g = Geometry::of_points(lm);
+    // Face boxes should contain the keypoints, allowing a modest detector-box
+    // mismatch. Reject boxes implausibly small/large relative to facial scale.
+    let mx = (bw * 0.15).max(g.eye_dist * 0.15);
+    let my = (bh * 0.15).max(g.eye_dist * 0.15);
+    let points_inside = lm.iter().all(|p|
+        p[0] >= bounds[0] - mx && p[0] <= bounds[2] + mx
+            && p[1] >= bounds[1] - my && p[1] <= bounds[3] + my);
+    points_inside
+        && bw >= g.eye_dist * 1.05 && bw <= g.eye_dist * 8.0
+        && bh >= g.eye_to_mouth * 1.2 && bh <= g.eye_to_mouth * 8.0
+}
+
 fn iou(a: [f32; 4], b: [f32; 4]) -> f32 {
     let common = (a[2].min(b[2])-a[0].max(b[0])).max(0.0) * (a[3].min(b[3])-a[1].max(b[1])).max(0.0);
     if common <= 0.0 { return 0.0; }
@@ -89,7 +110,7 @@ fn infer_view(img: &Img, offset_x: usize, offset_y: usize, full_width: usize) ->
             for k in 0..5 {
                 lm[k]=[(cx+points[a*10+k*2]*stride as f32)*sx+offset_x as f32,(cy+points[a*10+k*2+1]*stride as f32)*sy+offset_y as f32];
             }
-            if lm.iter().flatten().any(|v|!v.is_finite()) {continue;}
+            if !plausible_face_box(bounds, &lm) { continue; }
             let g=Geometry::of_points(&lm);
             if g.eye_dist<7.0 || g.eye_to_mouth<7.0 || g.eye_dist>2.5*g.eye_to_mouth || g.eye_to_mouth>2.8*g.eye_dist {continue;}
             candidates.push(Candidate{bounds,face:Face::from_detection(bounds,lm,score,full_width)});
@@ -149,6 +170,21 @@ fn infer(img: &Img) -> Result<Vec<Face>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn face_box_must_agree_with_landmarks() {
+        let lm = [[40.0, 40.0], [80.0, 40.0], [60.0, 60.0], [72.0, 82.0], [48.0, 82.0]];
+        assert!(plausible_face_box([20.0, 15.0, 100.0, 110.0], &lm));
+        assert!(!plausible_face_box([150.0, 150.0, 230.0, 245.0], &lm));
+        assert!(!plausible_face_box([58.0, 58.0, 64.0, 64.0], &lm));
+    }
+
+    #[test]
+    fn face_box_rejects_non_finite_landmarks() {
+        let mut lm = [[40.0, 40.0], [80.0, 40.0], [60.0, 60.0], [72.0, 82.0], [48.0, 82.0]];
+        lm[2][0] = f32::NAN;
+        assert!(!plausible_face_box([20.0, 15.0, 100.0, 110.0], &lm));
+    }
+
     #[test]
     fn tiles_cover_image_with_overlap_and_even_spacing() {
         assert_eq!(tile_starts(640), vec![0]);
