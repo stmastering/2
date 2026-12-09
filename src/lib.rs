@@ -1,5 +1,6 @@
 //! Retouch core: no GUI dependencies. Classic (non-neural) algorithms; the `Effect`
 //! stages in `pipeline` can later be swapped for ONNX-based ones.
+pub mod candidates;
 pub mod dodge_burn;
 pub mod face;
 pub mod facedet;
