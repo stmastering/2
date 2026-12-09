@@ -1,11 +1,10 @@
 Retouch Studio 0.8 — локальная ретушь кожи для Windows 10/11 x64
 
 Запуск
-  1. Распакуйте весь ZIP целиком в одну папку. Все runtime DLL, включая libmediapipe.dll, должны лежать рядом с RetouchStudio.exe; не переносите EXE отдельно.
-  2. Запустите RetouchStudio.exe. Интерфейс использует Direct3D 12 с синхронизацией
-     кадров; если он недоступен при запуске, программа переключается на OpenGL.
-     Активный режим указан в заголовке. Для принудительного OpenGL запустите
-     RetouchStudio-OpenGL.cmd из распакованного архива.
+  1. Распакуйте ZIP целиком в одну папку. Все runtime DLL и папка models должны
+     оставаться рядом с RetouchStudio.exe; не переносите EXE отдельно.
+  2. Запустите RetouchStudio.exe. Используется только OpenGL — это основной и
+     единственный режим отображения приложения. Окно называется «Retouch Studio».
   3. Если появляется сообщение об ONNX Runtime, установите Microsoft Visual C++ Redistributable x64:
      https://aka.ms/vc14/vc_redist.x64.exe
 
