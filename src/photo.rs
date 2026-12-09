@@ -65,11 +65,14 @@ pub fn prepare(rgb: &RgbImage, max_side: u32) -> Prepared {
 
 /// Compute corrections once at screen scale, then add just the correction to
 /// original pixels (never enlarge the preview itself). This preserves native detail.
-pub fn export_heal(rgb: &mut RgbImage, p: &Prepared, strength: f32, acne: bool, cache: &mut Cache, ctl: &Ctl) -> Result<(), Cancelled> {
+pub fn export_heal(rgb: &mut RgbImage, p: &Prepared, strength: f32, smoothing: f32, acne: bool, cache: &mut Cache, ctl: &Ctl) -> Result<(), Cancelled> {
     ctl.check()?;
-    if strength <= 0.0 { return Ok(()); }
+    if strength <= 0.0 && smoothing <= 0.0 { return Ok(()); }
     let mut params = Params::defaults(crate::face::Face::empty());
+    params.heal.on = strength > 0.0;
     params.heal.s = strength;
+    params.smooth.on = smoothing > 0.0;
+    params.smooth.s = smoothing;
     params.acne = acne;
     let out = pipeline::run(p, &params, cache, &ctl.scoped(0.0, 0.82))?;
     apply_delta(rgb, &p.img, &out.img, &p.skin, ctl)?;

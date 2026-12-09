@@ -1,22 +1,24 @@
 //! Retouch core: no GUI dependencies. Classic (non-neural) algorithms; the `Effect`
 //! stages in `pipeline` can later be swapped for ONNX-based ones.
+pub mod candidates;
 pub mod dodge_burn;
 pub mod face;
 pub mod facedet;
 pub mod filters;
 pub mod glow;
 pub mod heal;
+pub mod inpaint;
 pub mod img;
 pub mod lesion_model;
 pub mod pipeline;
 pub mod redness;
 pub mod photo;
-mod semantic;
 pub mod skin;
+pub mod smooth;
 pub mod volumes;
 pub mod scrfd;
 pub mod ort_runtime;
-pub mod mediapipe_face;
+pub mod face_parsing;
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;

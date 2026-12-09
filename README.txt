@@ -1,11 +1,10 @@
 Retouch Studio 0.8 — локальная ретушь кожи для Windows 10/11 x64
 
 Запуск
-  1. Распакуйте весь ZIP целиком в одну папку. Все runtime DLL, включая libmediapipe.dll, должны лежать рядом с RetouchStudio.exe; не переносите EXE отдельно.
-  2. Запустите RetouchStudio.exe. Интерфейс использует Direct3D 12 с синхронизацией
-     кадров; если он недоступен при запуске, программа переключается на OpenGL.
-     Активный режим указан в заголовке. Для принудительного OpenGL запустите
-     RetouchStudio-OpenGL.cmd из распакованного архива.
+  1. Распакуйте ZIP целиком в одну папку. Все runtime DLL и папка models должны
+     оставаться рядом с RetouchStudio.exe; не переносите EXE отдельно.
+  2. Запустите RetouchStudio.exe. Используется только OpenGL — это основной и
+     единственный режим отображения приложения. Окно называется «Retouch Studio».
   3. Если появляется сообщение об ONNX Runtime, установите Microsoft Visual C++ Redistributable x64:
      https://aka.ms/vc14/vc_redist.x64.exe
 
@@ -25,7 +24,7 @@ Retouch Studio 0.8 — локальная ретушь кожи для Windows 1
   • Поддерживаются одиночные портреты и групповые фотографии: одновременно
     обрабатывается до 12 лиц. На кадрах высокого разрешения (в том числе
     24–45 Мп) SCRFD ищет лица по перекрывающимся фрагментам 1024×1024, а не
-    уменьшает весь оригинал до одного превью. MediaPipe уточняет до 478
+    уменьшает весь оригинал до одного превью. BiSeNet + MediaPipe уточняет до 478
     ориентиров на найденном лице. Для каждого лица строится своя защитная
     область; маски объединяются, а семантический фильтр отдельно защищает
     волосы, бороды, одежду и фон. Если лицо не найдено, ретушь не применяется:
@@ -124,3 +123,18 @@ Retouch Studio 0.8 — локальная ретушь кожи для Windows 1
   .github/workflows/windows-build.yml (автоматически при push в рабочую ветку и при PR в main).
   Техническая оценка внешних моделей aoguai и ограничения их подключения:
   AOGUAI_INTEGRATION_RU.md.
+
+
+Разглаживание кожи
+-------------------
+Отдельный ползунок «Разглаживание кожи · чувствительность» управляет мягким edge-preserving фильтром внутри маски BiSeNet. Нулевое значение отключает разглаживание. Маска SCRFD/BiSeNet и зоны защиты глаз, бровей и губ ограничивают область воздействия. Интенсивность Heal остаётся независимой.
+
+
+ONNX model paths (optional overrides)
+-------------------------------------
+By default, the Windows build loads models from the ./models directory next to the executable.
+For custom locations, set RETOUCH_SCRFD_MODEL to the SCRFD ONNX file path and/or
+RETOUCH_BISENET_MODEL to the BiSeNet ONNX file path before launching the application.
+The application validates file presence and ONNX session/model compatibility during initialization.
+The BiSeNet skin mask uses CelebAMask-HQ classes 1 (skin) and 2 (nose);
+feature exclusions for eyes, eyebrows and mouth remain applied by the existing pipeline.

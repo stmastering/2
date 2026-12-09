@@ -10,6 +10,8 @@ pub struct HealResult {
     pub count: usize,
     /// Soft alpha mask used by the actual Heal correction.
     pub mask: Vec<f32>,
+    /// Binary cores of accepted detector components, before feathering.
+    pub candidates: Vec<f32>,
 }
 
 struct Comp {
@@ -114,11 +116,13 @@ pub fn heal(
     let mut cur = img.clone();
     let mut count = 0usize;
     let mut mask = vec![0.0f32; img.w * img.h];
+    let mut candidates = vec![0.0f32; img.w * img.h];
     for p in 0..passes {
         let sub = ctl.scoped(p as f32 / passes as f32, 0.85 / passes as f32);
         let r = heal_pass(&cur, skin, raw, clean, exclusion, scale, strength, extra, &sub)?;
         count += r.count;
         for (dst, src) in mask.iter_mut().zip(r.mask.iter()) { *dst = dst.max(*src); }
+        for (dst, src) in candidates.iter_mut().zip(r.candidates.iter()) { *dst = dst.max(*src); }
         cur = r.img;
     }
     // A separate low-amplitude Lab correction reduces residual local redness
@@ -129,7 +133,7 @@ pub fn heal(
         *dst = dst.max(src);
     }
     cur = reduced;
-    Ok(HealResult { img: cur, count, mask })
+    Ok(HealResult { img: cur, count, mask, candidates })
 }
 
 fn heal_pass(
@@ -147,7 +151,7 @@ fn heal_pass(
     let n = w * h;
     let envf = |k: &str, d: f32| std::env::var(k).ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(d);
     if strength <= 0.001 {
-        return Ok(HealResult { img: img.clone(), count: 0, mask: vec![0.0; n] });
+        return Ok(HealResult { img: img.clone(), count: 0, mask: vec![0.0; n], candidates: vec![0.0; n] });
     }
     let base = base_mask(clean, skin);
     let y = img.luma();
@@ -256,8 +260,9 @@ fn heal_pass(
         let s = integ[y1 * iw + x1] - integ[y0 * iw + x1] - integ[y1 * iw + x0] + integ[y0 * iw + x0];
         (s, ((x1 - x0) * (y1 - y0)) as f64)
     };
-    let amax = (std::f32::consts::PI * (0.035 * scale).powi(2)) as usize;
-    let dmax = (0.09 * scale) as i32;
+    let size_range = (0.30 + 1.27 * strength.clamp(0.0, 1.0)).max(0.30);
+    let amax = (std::f32::consts::PI * (0.035 * scale * size_range).powi(2)) as usize;
+    let dmax = (0.09 * scale * size_range) as i32;
     let cap = (amax as f32 * 1.6) as usize;
     let mut visited = vec![false; n];
     let mut comps: Vec<Comp> = Vec::new();
@@ -377,8 +382,10 @@ fn heal_pass(
         }
     }
     let count = comps.len();
+    let mut candidate_mask = vec![0.0f32; n];
+    for c in &comps { for &p in &c.px { candidate_mask[p as usize] = 1.0; } }
     if count == 0 {
-        return Ok(HealResult { img: img.clone(), count: 0, mask: vec![0.0; n] });
+        return Ok(HealResult { img: img.clone(), count: 0, mask: vec![0.0; n], candidates: candidate_mask });
     }
 
     // Work in small patches; no full-frame dilation for every candidate.
@@ -396,6 +403,26 @@ fn heal_pass(
     for (ci, c) in comps.iter().enumerate() {
         ctl.check()?;
         ctl.scoped(0.5, 0.5).set(ci as f32 / count as f32);
+        // Dispatch only accepted detector components. The original Heal path
+        // remains the conservative fallback for ambiguous medium-sized areas.
+        let area = c.px.len();
+        let kind = crate::candidates::SizePolicy::default().classify(area);
+        if matches!(kind, crate::candidates::RepairKind::Telea | crate::candidates::RepairKind::LargeInpaint) {
+            let mut local_mask = vec![0u8; n];
+            for &p in &c.px { local_mask[p as usize] = 1; }
+            let filled = if kind == crate::candidates::RepairKind::Telea {
+                crate::inpaint::telea(&out, &local_mask)
+            } else {
+                crate::inpaint::large_region(&out, &local_mask)
+            };
+            for &p in &c.px {
+                let i=p as usize;
+                for ch in 0..3 { out.d[3*i+ch] = out.d[3*i+ch] * (1.0-opacity) + filled.d[3*i+ch] * opacity; }
+                best[i]=opacity;
+            }
+            repaired += 1;
+            continue;
+        }
         let diameter = (c.x1 - c.x0 + 1).max(c.y1 - c.y0 + 1) as f32;
         let feather = (diameter * 0.34 + 3.0).clamp(4.0, 25.0);
         let radius = (diameter * 0.85 + 9.0).clamp(12.0, 82.0);
@@ -462,7 +489,7 @@ fn heal_pass(
         repaired += 1;
     }
     ctl.set(1.0);
-    Ok(HealResult { img: out, count: repaired, mask: best })
+    Ok(HealResult { img: out, count: repaired, mask: best, candidates: candidate_mask })
 }
 
 // Weighted plane fit with an optional robust second iteration. The first-order

@@ -19,14 +19,14 @@ const BTN_ACCENT: Color32 = Color32::from_rgb(168, 105, 60);
 const BG: Color32 = Color32::from_rgb(20, 22, 26);
 const PANEL: Color32 = Color32::from_rgb(31, 35, 41);
 const MUTED: Color32 = Color32::from_rgb(140, 148, 160);
-const SEG_WARNING: &str = "Не удалось применить защиту MediaPipe. Ретушь не выполнена. Отключите экспериментальную защиту, чтобы продолжить.";
+const SEG_WARNING: &str = "Не удалось построить маску BiSeNet или применить защиту маски. Heal остановлен, чтобы не ретушировать по неполной маске.";
 
 enum Cmd {
     Load { gen: u64, path: PathBuf },
     Clear,
-    Run { gen: u64, s: f32, protect: bool, acne: bool },
-    Export { path: PathBuf, s: f32, protect: bool, acne: bool },
-    Batch { files: Vec<PathBuf>, dir: PathBuf, s: f32, protect: bool, acne: bool },
+    Run { gen: u64, s: f32, smoothing: f32, protect: bool, acne: bool },
+    Export { path: PathBuf, s: f32, smoothing: f32, protect: bool, acne: bool },
+    Batch { files: Vec<PathBuf>, dir: PathBuf, s: f32, smoothing: f32, protect: bool, acne: bool },
 }
 
 struct Job { cmd: Cmd, ctl: Ctl }
@@ -52,10 +52,12 @@ fn unique(dir: &Path, stem: &str) -> PathBuf {
     p
 }
 
-fn params(s: f32, acne: bool) -> Params {
+fn params(s: f32, smoothing: f32, acne: bool) -> Params {
     let mut p = Params::defaults(Face::empty());
     p.heal.on = true;
     p.heal.s = s;
+    p.smooth.on = smoothing > 0.0;
+    p.smooth.s = smoothing;
     p.db.on = false;
     p.vol.on = false;
     p.acne = acne;
@@ -138,13 +140,13 @@ fn worker(rx: Receiver<Job>, tx: Sender<Ev>, ctx: egui::Context, max_side: u32) 
                 full = Some(rgb);
                 preview = Some(pv);
             }
-            Cmd::Run { gen, s, protect, acne } => {
+            Cmd::Run { gen, s, smoothing, protect, acne } => {
                 let t = Instant::now();
                 let result = (|| {
                     ctl.check()?;
                     prepare_selected(&mut preview, &mut prep, &mut cache, protect);
                     let p = prep.as_ref().ok_or(retouch::Cancelled)?;
-                    let o = pipeline::run(p, &params(s, acne), &mut cache, &ctl)?;
+                    let o = pipeline::run(p, &params(s, smoothing, acne), &mut cache, &ctl)?;
                     Ok::<_, retouch::Cancelled>((o, p.faces.iter().any(Face::has_landmarks), warning(p)))
                 })();
                 match result {
@@ -152,14 +154,14 @@ fn worker(rx: Receiver<Job>, tx: Sender<Ev>, ctx: egui::Context, max_side: u32) 
                     _ => send(Ev::Cancelled { gen }),
                 }
             }
-            Cmd::Export { path, s, protect, acne } => {
+            Cmd::Export { path, s, smoothing, protect, acne } => {
                 let result = (|| {
                     ctl.check().map_err(|_| "Сохранение отменено".to_string())?;
                     let mut rgb = full.as_ref().ok_or("Нет открытого кадра")?.clone();
                     prepare_selected(&mut preview, &mut prep, &mut cache, protect);
                     let p = prep.as_ref().ok_or("Нет открытого кадра")?;
                     if s > 0.0 { if let Some(msg) = warning(p) { return Err(msg.into()); } }
-                    photo::export_heal(&mut rgb, p, s, acne, &mut cache, &ctl).map_err(|_| "Сохранение отменено".to_string())?;
+                    photo::export_heal(&mut rgb, p, s, smoothing, acne, &mut cache, &ctl).map_err(|_| "Сохранение отменено".to_string())?;
                     save_rgb(&path, &rgb)
                 })();
                 match result {
@@ -167,7 +169,7 @@ fn worker(rx: Receiver<Job>, tx: Sender<Ev>, ctx: egui::Context, max_side: u32) 
                     Err(e) => send(Ev::Error(e)),
                 }
             }
-            Cmd::Batch { files, dir, s, protect, acne } => {
+            Cmd::Batch { files, dir, s, smoothing, protect, acne } => {
                 let total = files.len();
                 let mut ok = 0;
                 let mut error = None;
@@ -181,7 +183,7 @@ fn worker(rx: Receiver<Job>, tx: Sender<Ev>, ctx: egui::Context, max_side: u32) 
                         sub.check().map_err(|_| "Отменено".to_string())?;
                         let prepared = Prepared::with_protection(Img::preview(&rgb, max_side), protect);
                         if s > 0.0 { if let Some(msg) = warning(&prepared) { return Err(msg.into()); } }
-                        photo::export_heal(&mut rgb, &prepared, s, acne, &mut Cache::default(), &sub).map_err(|_| "Отменено".to_string())?;
+                        photo::export_heal(&mut rgb, &prepared, s, smoothing, acne, &mut Cache::default(), &sub).map_err(|_| "Отменено".to_string())?;
                         save_rgb(&unique(&dir, &stem), &rgb)
                     })();
                     match result {
@@ -211,6 +213,7 @@ struct App {
     items: Vec<Item>,
     sel: Option<usize>,
     strength: f32,
+    smoothing: f32,
     healed: bool,
     protect: bool,
     /// второй источник кандидатов (внешний детектор), доступен если есть модель
@@ -222,7 +225,7 @@ struct App {
     orig: Option<egui::TextureHandle>,
     res: Option<egui::TextureHandle>,
     mask_tex: Option<egui::TextureHandle>,
-    show_mask: bool,
+        show_mask: bool,
     mask_opacity: f32,
     size: (usize, usize),
     full_size: (u32, u32),
@@ -258,10 +261,9 @@ fn style(ctx: &egui::Context) {
     ctx.set_visuals(v);
     let mut st = (*ctx.style()).clone();
     st.spacing.button_padding = egui::vec2(16.0, 10.0);
-    st.spacing.item_spacing = egui::vec2(10.0, 8.0);
-    // Do not carry an open tooltip from one control to another during a sweep.
     st.interaction.show_tooltips_only_when_still = true;
-    st.interaction.tooltip_grace_time = 0.0;
+    st.interaction.tooltip_grace_time = 0.25;
+    st.spacing.item_spacing = egui::vec2(10.0, 8.0);
     ctx.set_style(st);
 }
 
@@ -284,7 +286,7 @@ impl App {
         let max_side = gpu_limit.min(photo::ANALYSIS_SIDE);
         std::thread::spawn(move || worker(wrx, wtx, ctx, max_side));
         let mut app = App {
-            tx, thumbs, rx, ctl: Ctl::new(), items: vec![], sel: None, strength: 0.45, healed: false, protect: true, acne: false, gen: 0, busy: false, writing: false, last_change: None,
+            tx, thumbs, rx, ctl: Ctl::new(), items: vec![], sel: None, strength: 0.55, smoothing: 0.0, healed: false, protect: true, acne: false, gen: 0, busy: false, writing: false, last_change: None,
             orig: None, res: None, mask_tex: None, show_mask: false, mask_opacity: 0.68, size: (0, 0), full_size: (0, 0), status: "Нет выбранного файла".into(), show_orig: false, zoom: 1.0,
             pan: egui::Vec2::ZERO, fit: true, cur: None,
             #[cfg(test)]
@@ -338,7 +340,7 @@ impl App {
         // A mask belongs to the previously selected image. Never keep its
         // overlay visible while the next image is loading or after a load error.
         self.mask_tex = None;
-        self.show_mask = false;
+                self.show_mask = false;
         self.size = (0, 0);
         self.full_size = (0, 0);
         self.cur = None;
@@ -361,7 +363,7 @@ impl App {
         if self.orig.is_none() || !self.healed || self.writing { return; }
         self.gen += 1;
         self.show_orig = false;
-        self.start(Cmd::Run { gen: self.gen, s: self.strength, protect: self.protect, acne: self.acne });
+        self.start(Cmd::Run { gen: self.gen, s: self.strength, smoothing: self.smoothing, protect: self.protect, acne: self.acne });
     }
     fn save_current(&mut self) {
         let Some(src) = self.cur.clone() else { return };
@@ -369,7 +371,7 @@ impl App {
         let Some(dest) = pick_save_path(&src, &stem) else { return };
         self.writing = true;
         self.status = "Сохранение в полном разрешении…".into();
-        self.start(Cmd::Export { path: dest, s: self.strength, protect: self.protect, acne: self.acne });
+        self.start(Cmd::Export { path: dest, s: self.strength, smoothing: self.smoothing, protect: self.protect, acne: self.acne });
     }
     fn batch(&mut self) {
         if self.items.is_empty() {
@@ -379,7 +381,7 @@ impl App {
         self.writing = true;
         self.status = "Пакетная обработка…".into();
         let files = self.items.iter().map(|i| i.path.clone()).collect();
-        self.start(Cmd::Batch { files, dir, s: self.strength, protect: self.protect, acne: self.acne });
+        self.start(Cmd::Batch { files, dir, s: self.strength, smoothing: self.smoothing, protect: self.protect, acne: self.acne });
     }
 }
 
@@ -455,7 +457,7 @@ impl App {
                         self.res = Some(tex(ctx, "res", self.size.0, self.size.1, &rgba));
                         self.mask_tex = mask_rgba.map(|pixels| tex(ctx, "heal-mask", self.size.0, self.size.1, &pixels));
                         self.busy = false;
-                        self.status = if let Some(message) = warning { message.into() } else if face_found { if defects == 0 { format!("Лицо обнаружено · пятна не найдены · {:.1} с{}", ms as f32 / 1000.0, if self.protect { " · защита MediaPipe" } else { "" }) } else { format!("Исправлено пятен: {defects} · {:.1} с{}", ms as f32 / 1000.0, if self.protect { " · защита MediaPipe" } else { "" }) } } else if self.protect { "Лицо не обнаружено — Heal пропущен".into() } else { format!("Лицо не обнаружено · обработка по маске кожи · пятен: {defects}").into() };
+                        self.status = if let Some(message) = warning { message.into() } else if face_found { if defects == 0 { format!("Лицо обнаружено · пятна не найдены · {:.1} с{}", ms as f32 / 1000.0, if self.protect { " · маска BiSeNet · защита маски" } else { "" }) } else { format!("Исправлено пятен: {defects} · {:.1} с{}", ms as f32 / 1000.0, if self.protect { " · защита маски" } else { "" }) } } else if self.protect { "Лицо не обнаружено — Heal пропущен".into() } else { format!("Лицо не обнаружено · обработка по маске кожи · пятен: {defects}").into() };
                     }
                 }
                 Ev::Cancelled { gen } => {
@@ -484,11 +486,11 @@ impl App {
                 self.last_change = None;
                 self.run();
             } else {
-                ctx.request_repaint_after(Duration::from_millis(50));
+                ctx.request_repaint_after(Duration::from_millis(80));
             }
         }
         if self.busy {
-            ctx.request_repaint_after(Duration::from_millis(50));
+            ctx.request_repaint_after(Duration::from_millis(80));
         }
 
         // Прямоугольники кнопок верхней панели — только для headless-тестов.
@@ -534,6 +536,10 @@ impl App {
                     let r = ui.add_enabled(loaded && !self.writing, egui::Slider::new(&mut self.strength, 0.0..=1.0).show_value(false));
                     if r.changed() { self.last_change = Some(Instant::now()); }
                     ui.label(RichText::new(format!("{:.0}%", self.strength * 100.0)).size(14.0));
+                    ui.label(RichText::new("Разглаживание кожи · чувствительность").size(13.0).color(MUTED));
+                    let sr = ui.add_enabled(loaded && !self.writing, egui::Slider::new(&mut self.smoothing, 0.0..=1.0).show_value(false));
+                    if sr.changed() { self.last_change = Some(Instant::now()); }
+                    ui.label(RichText::new(format!("{:.0}%", self.smoothing * 100.0)).size(13.0));
                     if button(ui, "Сохранить", false, loaded && !self.busy).clicked() {
                         self.save_current();
                     }
@@ -553,10 +559,10 @@ impl App {
 
         egui::TopBottomPanel::top("protection").frame(egui::Frame::none().fill(PANEL)
             .inner_margin(egui::Margin::symmetric(16.0, 4.0))).show(ctx, |ui| {
-                let label = RichText::new("Защита ушей, волос, одежды и фона (MediaPipe)").color(MUTED).size(14.0);
+                let label = RichText::new("Защита маски лица").color(MUTED).size(14.0);
                 let toggle = egui::Checkbox::new(&mut self.protect, label);
                 if ui.add_enabled(!self.writing, toggle)
-                    .on_hover_text("MediaPipe ограничивает ретушь кожей лица; уши, шея, волосы, одежда и фон защищены. Можно отключить вручную.")
+                    .on_hover_text("SCRFD определяет лицо, BiSeNet выделяет кожу. Отключите защиту, чтобы разрешить обработку без подтверждённой области лица.")
                     .changed() {
                     self.last_change = None;
                     if self.healed { self.res = None; self.run(); }
@@ -687,17 +693,13 @@ impl App {
 }
 
 fn run_window(renderer: eframe::Renderer, started: &std::cell::Cell<bool>) -> eframe::Result<()> {
-    let backend = match renderer {
-        eframe::Renderer::Wgpu => "Direct3D 12",
-        eframe::Renderer::Glow => "OpenGL",
-    };
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1360.0, 860.0])
             .with_min_inner_size([980.0, 620.0])
             .with_drag_and_drop(true)
             .with_transparent(false)
-            .with_title(format!("Retouch Studio 0.8.0 — {backend}")),
+            .with_title("Retouch Studio"),
         renderer,
         run_and_return: true,
         vsync: true,
@@ -773,7 +775,8 @@ mod tests {
                 })
                 .collect(),
             sel: None,
-            strength: 0.45,
+            strength: 0.55,
+            smoothing: 0.0,
             mask_opacity: 0.68,
             healed: false,
             protect: false,
@@ -785,7 +788,7 @@ mod tests {
             orig: None,
             res: None,
             mask_tex: None,
-            show_mask: false,
+                        show_mask: false,
             size: (0, 0),
             full_size: (0, 0),
             status: "Нет выбранного файла".into(),

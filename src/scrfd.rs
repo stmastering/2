@@ -12,8 +12,13 @@ const MAX_FACES: usize = 12;
 static SESSION: OnceLock<Result<Mutex<Session>, String>> = OnceLock::new();
 
 fn model_path() -> Result<std::path::PathBuf, String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let path = exe.parent().ok_or("executable has no parent directory")?.join("models").join("scrfd_2.5g.onnx");
+    let path = if let Some(configured) = std::env::var_os("RETOUCH_SCRFD_MODEL") {
+        std::path::PathBuf::from(configured)
+    } else {
+        std::env::current_exe().map_err(|e| e.to_string())?
+            .parent().ok_or("executable has no parent directory")?
+            .join("models").join("scrfd_2.5g.onnx")
+    };
     if !path.is_file() { return Err(format!("SCRFD model not found: {}", path.display())); }
     Ok(path)
 }
@@ -92,7 +97,7 @@ fn infer_view(img: &Img, offset_x: usize, offset_y: usize, full_width: usize) ->
             if lm.iter().flatten().any(|v|!v.is_finite()) {continue;}
             let g=Geometry::of_points(&lm);
             if g.eye_dist<7.0 || g.eye_to_mouth<7.0 || g.eye_dist>2.5*g.eye_to_mouth || g.eye_to_mouth>2.8*g.eye_dist {continue;}
-            candidates.push(Candidate{bounds,face:Face::from_landmarks(lm,score,full_width)});
+            candidates.push(Candidate{bounds,face:Face::from_detection(bounds,lm,score,full_width)});
         }
     }
     Ok(candidates)
@@ -119,8 +124,14 @@ fn infer(img: &Img) -> Result<Vec<Face>, String> {
     if img.w <= TILE && img.h <= TILE {
         candidates.extend(infer_view(img, 0, 0, img.w)?);
     } else {
-        // For high-resolution images avoid resizing a full 24–45 MP frame.
-        // Work on bounded 1024 px crops with overlap instead.
+        // First inspect the complete composition. This catches large close-up
+        // portraits whose face is cut by every individual tile, and gives SCRFD
+        // a coherent view of the full head. The tile pass below preserves detail
+        // for smaller faces and group portraits.
+        candidates.extend(infer_view(img, 0, 0, img.w)?);
+
+        // Then inspect bounded overlapping crops so small faces do not disappear
+        // when the complete high-resolution frame is reduced to 640 px.
         for y in tile_starts(img.h) {
             for x in tile_starts(img.w) {
                 let tw = (img.w-x).min(TILE);
