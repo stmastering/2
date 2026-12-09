@@ -50,7 +50,6 @@ try {
     try {
         Copy-Item $GuiExe (Join-Path $Stage "RetouchStudio.exe")
         Copy-Item $CliExe (Join-Path $Stage "RetouchStudio-cli.exe")
-        Copy-Item (Join-Path $Root "tools\RetouchStudio-OpenGL.cmd") $Stage
         Copy-Item (Join-Path $Root "README.txt") $Stage
         Copy-Item (Join-Path $Root "tools\\download_bisenet_model.ps1") (Join-Path $Stage "Download-BiSeNet-Model.ps1")
         Copy-Item (Join-Path $Root "BISeNET_EXPERIMENT_RU.md") (Join-Path $Stage "BISeNET_EXPERIMENT_RU.md")
