@@ -260,8 +260,9 @@ fn heal_pass(
         let s = integ[y1 * iw + x1] - integ[y0 * iw + x1] - integ[y1 * iw + x0] + integ[y0 * iw + x0];
         (s, ((x1 - x0) * (y1 - y0)) as f64)
     };
-    let amax = (std::f32::consts::PI * (0.035 * scale).powi(2)) as usize;
-    let dmax = (0.09 * scale) as i32;
+    let size_range = (0.30 + 1.27 * strength.clamp(0.0, 1.0)).max(0.30);
+    let amax = (std::f32::consts::PI * (0.035 * scale * size_range).powi(2)) as usize;
+    let dmax = (0.09 * scale * size_range) as i32;
     let cap = (amax as f32 * 1.6) as usize;
     let mut visited = vec![false; n];
     let mut comps: Vec<Comp> = Vec::new();
