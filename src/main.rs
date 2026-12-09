@@ -505,7 +505,7 @@ impl App {
                     self.status = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
                     self.run();
                 }
-                Ev::Result { gen, rgba, mask_rgba, defects, ms, face_found, warning } => {
+                Ev::Result { gen, rgba, mask_rgba, depth_rgba, defects, ms, face_found, warning } => {
                     if gen == self.gen {
                         self.res = Some(tex(ctx, "res", self.size.0, self.size.1, &rgba));
                         self.mask_tex = mask_rgba.map(|pixels| tex(ctx, "heal-mask", self.size.0, self.size.1, &pixels));
