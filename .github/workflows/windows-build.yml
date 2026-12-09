@@ -25,7 +25,6 @@ on:
       - "src/**"
       - "models/**"
       - "tools/**"
-      - "tools/RetouchStudio-OpenGL.cmd"
       - "README.txt"
       - "AUDIT_RU.md"
 
@@ -62,7 +61,7 @@ jobs:
       - name: Upload Windows package
         uses: actions/upload-artifact@v4
         with:
-          name: RetouchStudio-0.8.0-windows-x64
+          name: RetouchStudio-0.8.0-windows-x64-gui
           path: dist/RetouchStudio-*-windows-x64.zip
           if-no-files-found: error
           retention-days: 14
