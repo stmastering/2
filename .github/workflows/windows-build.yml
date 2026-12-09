@@ -5,10 +5,12 @@ on:
   pull_request:
     branches:
       - main
+      - feature/mesh-contour-skin-mask
   push:
     branches:
       - main
       - feature/mesh-contour-skin-mask
+      - feature/single-portrait-detection-fix
     paths:
       - ".github/workflows/windows-build.yml"
       - "Cargo.toml"
@@ -48,7 +50,7 @@ jobs:
 
       - name: Build, test and package
         shell: pwsh
-        run: .\tools\build_windows.ps1 -OutputDirectory dist
+        run: .\\tools\\build_windows.ps1 -OutputDirectory dist
 
       - name: Upload Windows package
         uses: actions/upload-artifact@v4
