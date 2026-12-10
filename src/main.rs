@@ -99,7 +99,7 @@ fn warning(p: &Prepared) -> Option<String> {
     if p.protection_error.is_some() {
         Some(SEG_WARNING.into())
     } else if p.faces.is_empty() && p.protection_enabled && !p.detector_errors.is_empty() {
-        Some(format!("Лица не обнаружены; Heal остановлен. Ошибки детекторов: {}", p.detector_errors.join(" | ")))
+        Some(format!("Лица не обнаружены; Heal остановлен. Подробности SCRFD: {}", p.detector_errors.join(" | ")))
     } else if p.faces.is_empty() && p.protection_enabled {
         Some("Лицо не обнаружено — Heal пропущен, фон не обрабатывался".into())
     } else {
