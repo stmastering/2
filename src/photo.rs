@@ -74,7 +74,24 @@ pub fn export_heal(rgb: &mut RgbImage, p: &Prepared, strength: f32, acne: bool, 
         pipeline::run(p, &params, cache, &ctl.scoped(0.0, 0.72))?.img
     } else { p.img.clone() };
     let corrected = crate::heal::manual_retouch(&base, &p.skin, &p.clean, &p.exclusion, spots, 1.0, &ctl.scoped(0.72, 0.18))?;
-    apply_delta(rgb, &p.img, &corrected, &p.skin, ctl)?;
+    let mut export_mask = p.skin.clone();
+    let (mw, mh) = (p.img.w, p.img.h);
+    for spot in spots {
+        let radius = spot.radius.clamp(2.0, 180.0) * 1.08;
+        let x0 = (spot.x - radius).floor().max(0.0) as usize;
+        let x1 = (spot.x + radius).ceil().min((mw.saturating_sub(1)) as f32) as usize;
+        let y0 = (spot.y - radius).floor().max(0.0) as usize;
+        let y1 = (spot.y + radius).ceil().min((mh.saturating_sub(1)) as f32) as usize;
+        for y in y0..=y1 { for x in x0..=x1 {
+            let dx = x as f32 - spot.x;
+            let dy = y as f32 - spot.y;
+            if dx*dx + dy*dy <= radius*radius {
+                let i = y*mw+x;
+                if i < export_mask.len() { export_mask[i] = 1.0; }
+            }
+        }}
+    }
+    apply_delta(rgb, &p.img, &corrected, &export_mask, ctl)?;
     ctl.check()?;
     ctl.set(0.95);
     Ok(())
