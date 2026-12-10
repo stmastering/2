@@ -212,11 +212,17 @@ pub(crate) fn masks_with_protection(img: &Img, faces: &[Face], soft_all: Plane, 
     let mut soft = vec![0f32; n];
     for f in &usable {
         let parsed = crate::face_parsing::skin_mask(img, f)?;
+        // A second, conservative six-class semantic model can only veto
+        // pixels selected by BiSeNet; it never expands the facial-skin mask.
+        // If the optional model cannot initialize, retain the established
+        // BiSeNet + feature-exclusion path rather than disabling retouch.
+        let semantic = crate::semantic::infer(img, f).ok();
         let sigma = (face::Geometry::of(f).eye_dist * 0.012).max(1.0);
         let feathered = blur(&parsed, w, h, sigma);
         clean.par_iter_mut().zip(soft.par_iter_mut()).enumerate().for_each(|(i, (c, s))| {
-            *c = (*c).max(parsed[i]);
-            *s = (*s).max(feathered[i]);
+            let veto = semantic.as_ref().map(|mask| mask.at(i, w)).unwrap_or(1.0).clamp(0.0, 1.0);
+            *c = (*c).max(parsed[i] * veto);
+            *s = (*s).max(feathered[i] * veto);
         });
     }
 
