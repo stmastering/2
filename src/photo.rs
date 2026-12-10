@@ -74,7 +74,7 @@ pub fn export_heal(rgb: &mut RgbImage, p: &Prepared, strength: f32, acne: bool, 
         pipeline::run(p, &params, cache, &ctl.scoped(0.0, 0.72))?.img
     } else { p.img.clone() };
     let corrected = crate::heal::manual_retouch(&base, &p.skin, &p.clean, &p.exclusion, spots, 1.0, &ctl.scoped(0.72, 0.18))?;
-    let mut export_mask = p.skin.clone();
+    let mut export_mask = p.skin.as_ref().clone();
     let (mw, mh) = (p.img.w, p.img.h);
     for spot in spots {
         let radius = spot.radius.clamp(2.0, 180.0) * 1.08;
