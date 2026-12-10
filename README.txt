@@ -1,4 +1,4 @@
-Retouch Studio 0.9 — локальная ретушь кожи для Windows 10/11 x64
+Retouch Studio 0.9.0 — локальная ретушь кожи для Windows 10/11 x64
 
 Запуск
   1. Распакуйте ZIP целиком в одну папку. Все runtime DLL и папка models должны
