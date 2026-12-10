@@ -616,6 +616,7 @@ impl App {
         }
 
 
+        let mut open_support_from_about = false;
         if self.show_about {
             egui::Window::new("О программе — Retouch Studio")
                 .collapsible(false).resizable(false).default_width(360.0)
@@ -625,13 +626,16 @@ impl App {
                         ui.label(RichText::new("Инструмент интеллектуальной ретуши фотографий").color(Color32::from_rgb(205, 211, 220)));
                         ui.add_space(14.0);
                         if button(ui, "Поддержать разработчика", true, true).clicked() {
-                            self.show_support = true;
-                            self.show_about = false;
+                            open_support_from_about = true;
                         }
                         ui.add_space(6.0);
                         ui.hyperlink_to("Связаться с разработчиком ВКонтакте", "https://vk.ru/mono2mono");
                     });
                 });
+        }
+        if open_support_from_about {
+            self.show_about = false;
+            self.show_support = true;
         }
 
         if self.show_support {
