@@ -21,6 +21,8 @@ struct DetectionStats {
     implausible_box: usize,
     implausible_geometry: usize,
     accepted: usize,
+    finite_scores: usize,
+    max_scores: [f32; 3],
 }
 impl DetectionStats {
     fn add(&mut self, other: Self) {
@@ -31,12 +33,15 @@ impl DetectionStats {
         self.implausible_box += other.implausible_box;
         self.implausible_geometry += other.implausible_geometry;
         self.accepted += other.accepted;
+        self.finite_scores += other.finite_scores;
+        for i in 0..3 { self.max_scores[i] = self.max_scores[i].max(other.max_scores[i]); }
     }
     fn report(self, selected: usize) -> String {
-        format!("SCRFD: views={}, anchors={}, score≥{:.2}: {}, bad bounds={}, box/landmarks rejected={}, geometry rejected={}, accepted={}, after NMS={}",
-            self.views, self.anchors, SCORE_THRESHOLD, self.above_threshold,
-            self.invalid_bounds, self.implausible_box, self.implausible_geometry,
-            self.accepted, selected)
+        format!("SCRFD: views={}, anchors={}, finite scores={}, max score [8/16/32]={:.4}/{:.4}/{:.4}, score≥{:.2}: {}, bad bounds={}, box/landmarks rejected={}, geometry rejected={}, accepted={}, after NMS={}",
+            self.views, self.anchors, self.finite_scores,
+            self.max_scores[0], self.max_scores[1], self.max_scores[2],
+            SCORE_THRESHOLD, self.above_threshold, self.invalid_bounds,
+            self.implausible_box, self.implausible_geometry, self.accepted, selected)
     }
 }
 fn save_diagnostic(value: String) {
@@ -136,7 +141,12 @@ fn infer_view(img: &Img, offset_x: usize, offset_y: usize, full_width: usize) ->
         }
         stats.anchors += anchors;
         for a in 0..anchors {
-            let score=scores[a].clamp(0.0,1.0);
+            let raw_score = scores[a];
+            if raw_score.is_finite() {
+                stats.finite_scores += 1;
+                stats.max_scores[level] = stats.max_scores[level].max(raw_score);
+            }
+            let score=raw_score.clamp(0.0,1.0);
             if !score.is_finite() || score<SCORE_THRESHOLD { continue; }
             stats.above_threshold += 1;
             let cell=a/2;
