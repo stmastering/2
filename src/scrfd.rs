@@ -10,6 +10,43 @@ const TILE_OVERLAP: usize = 256;
 const SCORE_THRESHOLD: f32 = 0.55;
 const MAX_FACES: usize = 12;
 static SESSION: OnceLock<Result<Mutex<Session>, String>> = OnceLock::new();
+static LAST_DIAGNOSTIC: OnceLock<Mutex<String>> = OnceLock::new();
+
+#[derive(Default, Clone, Copy)]
+struct DetectionStats {
+    views: usize,
+    anchors: usize,
+    above_threshold: usize,
+    invalid_bounds: usize,
+    implausible_box: usize,
+    implausible_geometry: usize,
+    accepted: usize,
+}
+impl DetectionStats {
+    fn add(&mut self, other: Self) {
+        self.views += other.views;
+        self.anchors += other.anchors;
+        self.above_threshold += other.above_threshold;
+        self.invalid_bounds += other.invalid_bounds;
+        self.implausible_box += other.implausible_box;
+        self.implausible_geometry += other.implausible_geometry;
+        self.accepted += other.accepted;
+    }
+    fn report(self, selected: usize) -> String {
+        format!("SCRFD: views={}, anchors={}, score≥{:.2}: {}, bad bounds={}, box/landmarks rejected={}, geometry rejected={}, accepted={}, after NMS={}",
+            self.views, self.anchors, SCORE_THRESHOLD, self.above_threshold,
+            self.invalid_bounds, self.implausible_box, self.implausible_geometry,
+            self.accepted, selected)
+    }
+}
+fn save_diagnostic(value: String) {
+    if let Ok(mut slot) = LAST_DIAGNOSTIC.get_or_init(|| Mutex::new(String::new())).lock() {
+        *slot = value;
+    }
+}
+pub fn diagnostic() -> Option<String> {
+    LAST_DIAGNOSTIC.get()?.lock().ok().map(|s| s.clone()).filter(|s| !s.is_empty())
+}
 
 fn model_path() -> Result<std::path::PathBuf, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -66,7 +103,7 @@ fn output_at<'a>(outputs: &'a ort::session::SessionOutputs<'_>, index: usize) ->
     value.try_extract_tensor::<f32>().map(|(_, data)| data).map_err(|e| e.to_string())
 }
 
-fn infer_view(img: &Img, offset_x: usize, offset_y: usize, full_width: usize) -> Result<Vec<Candidate>, String> {
+fn infer_view(img: &Img, offset_x: usize, offset_y: usize, full_width: usize) -> Result<(Vec<Candidate>, DetectionStats), String> {
     let scale = SIDE as f32 / img.w.max(img.h) as f32;
     let (rw, rh) = (((img.w as f32*scale).round() as usize).clamp(1,SIDE), ((img.h as f32*scale).round() as usize).clamp(1,SIDE));
     let (sx, sy) = (img.w as f32/rw as f32, img.h as f32/rh as f32);
@@ -80,6 +117,7 @@ fn infer_view(img: &Img, offset_x: usize, offset_y: usize, full_width: usize) ->
     let tensor=Tensor::from_array(([1,3,SIDE,SIDE],input)).map_err(|e|e.to_string())?;
     let outputs=session.run(ort::inputs![tensor]).map_err(|e|e.to_string())?;
     let mut candidates=Vec::new();
+    let mut stats = DetectionStats { views: 1, anchors: 0, ..Default::default() };
     // InsightFace SCRFD exports the nine tensors in three groups:
     // scores for strides 8/16/32, boxes for 8/16/32, then 5-point landmarks.
     // Output names vary between ONNX exports, so use the canonical output order.
@@ -96,27 +134,30 @@ fn infer_view(img: &Img, offset_x: usize, offset_y: usize, full_width: usize) ->
         if scores.len()!=anchors || boxes.len()!=anchors*4 || points.len()!=anchors*10 {
             return Err(format!("SCRFD stride {stride} shape mismatch: score {}, bbox {}, kps {}",scores.len(),boxes.len(),points.len()));
         }
+        stats.anchors += anchors;
         for a in 0..anchors {
             let score=scores[a].clamp(0.0,1.0);
             if !score.is_finite() || score<SCORE_THRESHOLD { continue; }
+            stats.above_threshold += 1;
             let cell=a/2;
             let (gx,gy)=((cell%(SIDE/stride)) as f32,(cell/(SIDE/stride)) as f32);
             let (cx,cy)=(gx*stride as f32,gy*stride as f32);
             let b=&boxes[a*4..a*4+4];
             let bounds=[(cx-b[0]*stride as f32)*sx+offset_x as f32,(cy-b[1]*stride as f32)*sy+offset_y as f32,
                 (cx+b[2]*stride as f32)*sx+offset_x as f32,(cy+b[3]*stride as f32)*sy+offset_y as f32];
-            if bounds.iter().any(|v|!v.is_finite()) || bounds[2]-bounds[0]<8.0 || bounds[3]-bounds[1]<8.0 {continue;}
+            if bounds.iter().any(|v|!v.is_finite()) || bounds[2]-bounds[0]<8.0 || bounds[3]-bounds[1]<8.0 { stats.invalid_bounds += 1; continue; }
             let mut lm=[[0.0f32;2];5];
             for k in 0..5 {
                 lm[k]=[(cx+points[a*10+k*2]*stride as f32)*sx+offset_x as f32,(cy+points[a*10+k*2+1]*stride as f32)*sy+offset_y as f32];
             }
-            if !plausible_face_box(bounds, &lm) { continue; }
+            if !plausible_face_box(bounds, &lm) { stats.implausible_box += 1; continue; }
             let g=Geometry::of_points(&lm);
-            if g.eye_dist<7.0 || g.eye_to_mouth<7.0 || g.eye_dist>2.5*g.eye_to_mouth || g.eye_to_mouth>2.8*g.eye_dist {continue;}
+            if g.eye_dist<7.0 || g.eye_to_mouth<7.0 || g.eye_dist>2.5*g.eye_to_mouth || g.eye_to_mouth>2.8*g.eye_dist { stats.implausible_geometry += 1; continue; }
             candidates.push(Candidate{bounds,face:Face::from_detection(bounds,lm,score,full_width)});
+            stats.accepted += 1;
         }
     }
-    Ok(candidates)
+    Ok((candidates, stats))
 }
 
 
@@ -137,14 +178,19 @@ fn crop_img(img: &Img, x0: usize, y0: usize, w: usize, h: usize) -> Img {
 }
 fn infer(img: &Img) -> Result<Vec<Face>, String> {
     let mut candidates = Vec::new();
+    let mut stats = DetectionStats::default();
     if img.w <= TILE && img.h <= TILE {
-        candidates.extend(infer_view(img, 0, 0, img.w)?);
+        let (found, view_stats) = infer_view(img, 0, 0, img.w)?;
+        candidates.extend(found);
+        stats.add(view_stats);
     } else {
         // First inspect the complete composition. This catches large close-up
         // portraits whose face is cut by every individual tile, and gives SCRFD
         // a coherent view of the full head. The tile pass below preserves detail
         // for smaller faces and group portraits.
-        candidates.extend(infer_view(img, 0, 0, img.w)?);
+        let (found, view_stats) = infer_view(img, 0, 0, img.w)?;
+        candidates.extend(found);
+        stats.add(view_stats);
 
         // Then inspect bounded overlapping crops so small faces do not disappear
         // when the complete high-resolution frame is reduced to 640 px.
@@ -152,7 +198,9 @@ fn infer(img: &Img) -> Result<Vec<Face>, String> {
             for x in tile_starts(img.w) {
                 let tw = (img.w-x).min(TILE);
                 let th = (img.h-y).min(TILE);
-                candidates.extend(infer_view(&crop_img(img,x,y,tw,th),x,y,img.w)?);
+                let (found, view_stats) = infer_view(&crop_img(img,x,y,tw,th),x,y,img.w)?;
+                candidates.extend(found);
+                stats.add(view_stats);
             }
         }
     }
@@ -164,6 +212,7 @@ fn infer(img: &Img) -> Result<Vec<Face>, String> {
             if selected.len() == MAX_FACES { break; }
         }
     }
+    save_diagnostic(stats.report(selected.len()));
     Ok(selected.into_iter().map(|c|c.face).collect())
 }
 
