@@ -12,9 +12,13 @@ const SKIN_CLASSES: [usize; 2] = [1, 10];
 static SESSION: OnceLock<Result<Mutex<Session>, String>> = OnceLock::new();
 
 fn model_path() -> Result<std::path::PathBuf, String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let path = exe.parent().ok_or("executable has no parent directory")?
-        .join("models").join("face_parsing_resnet18_v2.onnx");
+    #[cfg(windows)]
+    let path = crate::embedded_assets::ensure_runtime_dir()?.join("face_parsing_resnet18_v2.onnx");
+    #[cfg(not(windows))]
+    let path = {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        exe.parent().ok_or("executable has no parent directory")?.join("models").join("face_parsing_resnet18_v2.onnx")
+    };
     if !path.is_file() {
         return Err(format!("BiSeNet model not found: {}. Run Download-BiSeNet-Model.ps1", path.display()));
     }

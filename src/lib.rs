@@ -53,3 +53,32 @@ impl Ctl {
 impl Default for Ctl {
     fn default() -> Self { Self::new() }
 }
+
+
+// Windows single-file distribution: embedded ONNX Runtime and neural models.
+#[cfg(windows)]
+pub mod embedded_assets {
+    use std::{path::PathBuf, sync::OnceLock};
+    include!(concat!(env!("OUT_DIR"), "/retouch_embedded_assets.rs"));
+    pub fn ensure_runtime_dir() -> Result<PathBuf, String> {
+        static DIR: OnceLock<Result<PathBuf, String>> = OnceLock::new();
+        DIR.get_or_init(|| {
+            let dir = std::env::temp_dir().join("RetouchStudio-runtime-0.8.0");
+            std::fs::create_dir_all(&dir).map_err(|e| format!("Cannot create runtime cache: {e}"))?;
+            for (name, bytes) in [("onnxruntime.dll", ORT_DLL), ("onnxruntime_providers_shared.dll", ORT_SHARED_DLL),
+                ("scrfd_2.5g.onnx", SCRFD_MODEL), ("face_parsing_resnet18_v2.onnx", BISENET_MODEL)] {
+                if bytes.is_empty() { return Err(format!("Embedded asset {name} is missing")); }
+                let path = dir.join(name);
+                let valid = std::fs::metadata(&path).map(|m| m.len() == bytes.len() as u64).unwrap_or(false);
+                if !valid {
+                    let tmp = dir.join(format!("{name}.tmp"));
+                    std::fs::write(&tmp, bytes).map_err(|e| format!("Cannot unpack {name}: {e}"))?;
+                    std::fs::rename(&tmp, &path).or_else(|_| { std::fs::copy(&tmp, &path).map(|_| ()) })
+                        .map_err(|e| format!("Cannot install {name}: {e}"))?;
+                    let _ = std::fs::remove_file(tmp);
+                }
+            }
+            Ok(dir)
+        }).clone()
+    }
+}

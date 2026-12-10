@@ -61,8 +61,13 @@ pub fn diagnostic() -> Option<String> {
 }
 
 fn model_path() -> Result<std::path::PathBuf, String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let path = exe.parent().ok_or("executable has no parent directory")?.join("models").join("scrfd_2.5g.onnx");
+    #[cfg(windows)]
+    let path = crate::embedded_assets::ensure_runtime_dir()?.join("scrfd_2.5g.onnx");
+    #[cfg(not(windows))]
+    let path = {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        exe.parent().ok_or("executable has no parent directory")?.join("models").join("scrfd_2.5g.onnx")
+    };
     if !path.is_file() { return Err(format!("SCRFD model not found: {}", path.display())); }
     Ok(path)
 }
