@@ -539,7 +539,7 @@ impl App {
         // Прямоугольники кнопок верхней панели — только для headless-тестов.
         #[cfg_attr(not(test), allow(unused_mut, unused_variables))]
         let mut top_buttons: Vec<(String, egui::Rect)> = Vec::new();
-        egui::TopBottomPanel::top("top").exact_height(95.0)
+        egui::TopBottomPanel::top("top").exact_height(70.0)
             .frame(egui::Frame::none().fill(PANEL).inner_margin(egui::Margin::symmetric(12.0, 0.0)))
             .show(ctx, |ui| {
                 ui.horizontal_wrapped(|ui| {
@@ -600,9 +600,32 @@ impl App {
                         self.batch();
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if button(ui, "◈  О программе", false, true).clicked() {
+                        let (coffee_rect, _) = ui.allocate_exact_size(egui::vec2(34.0, 34.0), egui::Sense::hover());
+                        let coffee = ui.interact(coffee_rect, ui.make_persistent_id("about_coffee_icon"), egui::Sense::click());
+                        if coffee.hovered() {
+                            ui.painter().rect_filled(coffee_rect, 6.0, Color32::from_rgba_unmultiplied(255, 255, 255, 12));
+                        }
+                        let p = ui.painter();
+                        let cup_color = Color32::from_rgb(190, 132, 76);
+                        let cup = egui::Rect::from_min_max(
+                            coffee_rect.min + egui::vec2(6.0, 15.0),
+                            coffee_rect.min + egui::vec2(23.0, 26.0)
+                        );
+                        p.rect_filled(cup, 2.5, cup_color);
+                        p.rect_stroke(cup, 2.5, egui::Stroke::new(1.2, Color32::from_rgb(220, 190, 155)));
+                        p.circle_stroke(coffee_rect.min + egui::vec2(24.0, 19.5), 3.5, egui::Stroke::new(1.8, cup_color));
+                        p.line_segment(
+                            [coffee_rect.min + egui::vec2(11.0, 10.0), coffee_rect.min + egui::vec2(9.0, 6.0)],
+                            egui::Stroke::new(1.3, Color32::from_rgb(170, 175, 185))
+                        );
+                        p.line_segment(
+                            [coffee_rect.min + egui::vec2(18.0, 10.0), coffee_rect.min + egui::vec2(16.0, 6.0)],
+                            egui::Stroke::new(1.3, Color32::from_rgb(170, 175, 185))
+                        );
+                        if coffee.clicked() {
                             self.show_about = true;
                         }
+                        coffee.on_hover_text("О программе и поддержка разработчика");
                     });
                     if self.busy && button(ui, "Отмена", false, true).clicked() {
                         self.ctl.cancel.store(true, Ordering::Relaxed);
