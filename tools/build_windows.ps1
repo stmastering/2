@@ -24,7 +24,9 @@ try {
     if ($Hash -ne "e2be78c67f667d59d2ab4a21071b00954824c4c3b329dd92593afd319dd70a16") { throw "BiSeNet SHA-256 mismatch: $Hash" }
     $Nuget = Join-Path $Work "onnxruntime.nupkg"
     Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/$OnnxRuntimeVersion/microsoft.ml.onnxruntime.$OnnxRuntimeVersion.nupkg" -OutFile $Nuget
-    Expand-Archive -LiteralPath $Nuget -DestinationPath $Ort -Force
+    $NugetZip = Join-Path $Work "onnxruntime.zip"
+    Copy-Item $Nuget $NugetZip
+    Expand-Archive -LiteralPath $NugetZip -DestinationPath $Ort -Force
     $Native = Join-Path $Ort "runtimes\win-x64\native"
     foreach ($Dll in @("onnxruntime.dll", "onnxruntime_providers_shared.dll")) {
         $From = Join-Path $Native $Dll
