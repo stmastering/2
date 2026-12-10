@@ -179,8 +179,17 @@ fn worker(rx: Receiver<Job>, tx: Sender<Ev>, ctx: egui::Context, max_side: u32) 
                     let result = (|| {
                         let mut rgb = load_rgb(p)?;
                         sub.check().map_err(|_| "Отменено".to_string())?;
-                        let prepared = Prepared::with_protection(Img::preview(&rgb, max_side), protect);
-                        if s > 0.0 { if let Some(msg) = warning(&prepared) { return Err(msg.into()); } }
+                        // Защита определяется независимо для каждого файла в пачке.
+                        let analysis = Arc::new(Img::preview(&rgb, max_side));
+                        let mut prepared = Prepared::with_protection_shared(analysis.clone(), true);
+                        if prepared.faces.is_empty() {
+                            prepared = Prepared::with_protection_shared(analysis, false);
+                        }
+                        if s > 0.0 {
+                            if let Some(msg) = warning(&prepared) {
+                                return Err(msg.into());
+                            }
+                        }
                         photo::export_heal(&mut rgb, &prepared, s, acne, &mut Cache::default(), &sub).map_err(|_| "Отменено".to_string())?;
                         save_rgb(&unique(&dir, &stem), &rgb)
                     })();
@@ -351,6 +360,9 @@ impl App {
             if old.thumb.is_none() { let _ = self.thumbs.send((old.path.clone(), old.active.clone())); }
         }
         self.reset_view();
+        // Каждая выбранная фотография начинает с включённой защиты;
+        // результат собственного поиска лица при необходимости её отключит.
+        self.protect = true;
         self.sel = Some(i);
         let path = self.items[i].path.clone();
         self.status = format!("Загрузка {}…", path.file_name().unwrap_or_default().to_string_lossy());
@@ -561,29 +573,7 @@ impl App {
             self.top_buttons = top_buttons;
         }
 
-        egui::TopBottomPanel::top("protection").frame(egui::Frame::none().fill(PANEL)
-            .inner_margin(egui::Margin::symmetric(16.0, 4.0))).show(ctx, |ui| {
-                let label = RichText::new("Защита маски лица").color(MUTED).size(14.0);
-                let toggle = egui::Checkbox::new(&mut self.protect, label);
-                if ui.add_enabled(!self.writing, toggle)
-                    .on_hover_text("SCRFD определяет лицо, BiSeNet выделяет кожу. Отключите защиту, чтобы разрешить обработку без подтверждённой области лица.")
-                    .changed() {
-                    self.last_change = None;
-                    if self.healed { self.res = None; self.run(); }
-                }
-                // Второй источник кандидатов: показываем только если модель на диске.
-                if retouch::glow::available() {
-                    ui.add_space(14.0);
-                    let label2 = RichText::new("Второй детектор пятен (Glowlytics, эксперимент)").color(MUTED).size(14.0);
-                    let toggle2 = egui::Checkbox::new(&mut self.acne, label2);
-                    if ui.add_enabled(!self.writing, toggle2)
-                        .on_hover_text("Добавляет кандидаты от acne_detector.onnx. На парах пользователя эта модель слабее основной, поэтому выключена по умолчанию.")
-                        .changed() {
-                        self.last_change = None;
-                        if self.healed { self.res = None; self.run(); }
-                    }
-                }
-            });
+        // Защита лица выбирается автоматически отдельно для каждого изображения.
 
         // Прямоугольники крестиков в ленте — только для headless-тестов.
         #[cfg_attr(not(test), allow(unused_mut, unused_variables))]
