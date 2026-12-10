@@ -538,13 +538,14 @@ impl App {
         // Прямоугольники кнопок верхней панели — только для headless-тестов.
         #[cfg_attr(not(test), allow(unused_mut, unused_variables))]
         let mut top_buttons: Vec<(String, egui::Rect)> = Vec::new();
-        egui::TopBottomPanel::top("top").default_height(70.0)
+        egui::TopBottomPanel::top("top").exact_height(95.0)
             .frame(egui::Frame::none().fill(PANEL).inner_margin(egui::Margin::symmetric(12.0, 0.0)))
             .show(ctx, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     let narrow = ui.available_width() < 1050.0;
                     ui.spacing_mut().item_spacing.x = if narrow { 4.0 } else { 7.0 };
                     ui.spacing_mut().button_padding.x = if narrow { 5.0 } else { 9.0 };
+                    ui.add_space(egui::vec2(0.0, 7.0));
                     ui.label(RichText::new("RETOUCH").size(22.0).strong().color(Color32::WHITE));
                     ui.label(RichText::new("STUDIO").size(22.0).strong().color(AMBER));
                     ui.add_space(9.0);
@@ -569,10 +570,10 @@ impl App {
                         .on_hover_text("Отменить последний штрих кисти (Ctrl+Z)").clicked() {
                         self.undo_last_stroke();
                     }
-                    let resp_orig = button(ui, "До/после", self.show_orig, self.res.is_some())
+                    let resp_orig = button(ui, "До/После", self.show_orig, self.res.is_some())
                         .on_hover_text("Переключить между оригиналом и ретушью");
                     #[cfg(test)]
-                    top_buttons.push(("До/после".to_string(), resp_orig.rect));
+                    top_buttons.push(("До/После".to_string(), resp_orig.rect));
                     if resp_orig.clicked() {
                         self.show_orig = !self.show_orig;
                     }
@@ -597,18 +598,24 @@ impl App {
                     if button(ui, "Пакетный JPEG", true, !self.items.is_empty() && !self.busy).clicked() {
                         self.batch();
                     }
-                    let (coffee_rect, _) = ui.allocate_exact_size(egui::vec2(48.0, 42.0), egui::Sense::hover());
-                    let coffee = ui.interact(coffee_rect, ui.make_persistent_id("support_coffee_button"), egui::Sense::click());
-                    if coffee.hovered() { ui.painter().rect_filled(coffee_rect, 7.0, PANEL); }
-                    let p = ui.painter();
-                    let cup = egui::Rect::from_min_max(coffee_rect.min + egui::vec2(10.0, 17.0), coffee_rect.min + egui::vec2(34.0, 33.0));
-                    p.rect_filled(cup, 3.0, Color32::from_rgb(230, 145, 35));
-                    p.rect_stroke(cup, 3.0, egui::Stroke::new(1.5, Color32::from_rgb(255, 220, 170)));
-                    p.circle_stroke(coffee_rect.min + egui::vec2(36.0, 23.0), 5.0, egui::Stroke::new(3.0, Color32::from_rgb(230, 145, 35)));
-                    p.line_segment([coffee_rect.min + egui::vec2(16.0, 12.0), coffee_rect.min + egui::vec2(13.0, 7.0)], egui::Stroke::new(2.0, Color32::LIGHT_GRAY));
-                    p.line_segment([coffee_rect.min + egui::vec2(24.0, 12.0), coffee_rect.min + egui::vec2(21.0, 7.0)], egui::Stroke::new(2.0, Color32::LIGHT_GRAY));
-                    p.line_segment([coffee_rect.min + egui::vec2(31.0, 12.0), coffee_rect.min + egui::vec2(28.0, 7.0)], egui::Stroke::new(2.0, Color32::LIGHT_GRAY));
-                    if coffee.clicked() { self.show_support = true; }
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(ui.available_width(), 48.0),
+                        egui::Layout::right_to_left(egui::Align::Center),
+                        |ui| {
+                            let (coffee_rect, _) = ui.allocate_exact_size(egui::vec2(48.0, 42.0), egui::Sense::hover());
+                            let coffee = ui.interact(coffee_rect, ui.make_persistent_id("support_coffee_button"), egui::Sense::click());
+                            if coffee.hovered() { ui.painter().rect_filled(coffee_rect, 7.0, PANEL); }
+                            let p = ui.painter();
+                            let cup = egui::Rect::from_min_max(coffee_rect.min + egui::vec2(10.0, 17.0), coffee_rect.min + egui::vec2(34.0, 33.0));
+                            p.rect_filled(cup, 3.0, Color32::from_rgb(230, 145, 35));
+                            p.rect_stroke(cup, 3.0, egui::Stroke::new(1.5, Color32::from_rgb(255, 220, 170)));
+                            p.circle_stroke(coffee_rect.min + egui::vec2(36.0, 23.0), 5.0, egui::Stroke::new(3.0, Color32::from_rgb(230, 145, 35)));
+                            p.line_segment([coffee_rect.min + egui::vec2(16.0, 12.0), coffee_rect.min + egui::vec2(13.0, 7.0)], egui::Stroke::new(2.0, Color32::LIGHT_GRAY));
+                            p.line_segment([coffee_rect.min + egui::vec2(24.0, 12.0), coffee_rect.min + egui::vec2(21.0, 7.0)], egui::Stroke::new(2.0, Color32::LIGHT_GRAY));
+                            p.line_segment([coffee_rect.min + egui::vec2(31.0, 12.0), coffee_rect.min + egui::vec2(28.0, 7.0)], egui::Stroke::new(2.0, Color32::LIGHT_GRAY));
+                            if coffee.clicked() { self.show_support = true; }
+                        }
+                    );
                     if self.busy && button(ui, "Отмена", false, true).clicked() {
                         self.ctl.cancel.store(true, Ordering::Relaxed);
                         self.status = "Отмена…".into();
@@ -1017,7 +1024,7 @@ mod tests {
             app.ui(ctx);
         });
         let names: Vec<&str> = app.top_buttons.iter().map(|(n, _)| n.as_str()).collect();
-        assert!(names.contains(&"До/после"), "кнопка До/после должна быть в верхней панели: {names:?}");
+        assert!(names.contains(&"До/После"), "кнопка До/После должна быть в верхней панели: {names:?}");
     }
 
     #[test]
