@@ -3,6 +3,7 @@
 use eframe::egui::{self, Color32, RichText};
 use retouch::face::Face;
 use retouch::img::Img;
+use retouch::heal::Spot;
 use retouch::photo::{self, load_rgb, save_rgb};
 use eframe::glow::HasContext as _;
 use retouch::pipeline::{self, Cache, Params, Prepared};
@@ -24,8 +25,8 @@ const SEG_WARNING: &str = "Не удалось построить маску BiS
 enum Cmd {
     Load { gen: u64, path: PathBuf },
     Clear,
-    Run { gen: u64, s: f32, protect: bool, acne: bool },
-    Export { path: PathBuf, s: f32, protect: bool, acne: bool },
+    Run { gen: u64, s: f32, protect: bool, acne: bool, spots: Vec<Spot> },
+    Export { path: PathBuf, s: f32, protect: bool, acne: bool, spots: Vec<Spot> },
     Batch { files: Vec<PathBuf>, dir: PathBuf, s: f32, protect: bool, acne: bool },
 }
 
@@ -138,13 +139,15 @@ fn worker(rx: Receiver<Job>, tx: Sender<Ev>, ctx: egui::Context, max_side: u32) 
                 full = Some(rgb);
                 preview = Some(pv);
             }
-            Cmd::Run { gen, s, protect, acne } => {
+            Cmd::Run { gen, s, protect, acne, spots } => {
                 let t = Instant::now();
                 let result = (|| {
                     ctl.check()?;
                     prepare_selected(&mut preview, &mut prep, &mut cache, protect);
                     let p = prep.as_ref().ok_or(retouch::Cancelled)?;
-                    let o = pipeline::run(p, &params(s, acne), &mut cache, &ctl)?;
+                    let mut o = pipeline::run(p, &params(s, acne), &mut cache, &ctl)?;
+                    let corrected = retouch::heal::manual_retouch(&o.img, &p.skin, &p.clean, &p.exclusion, &spots, 1.0, &ctl)?;
+                    o.img = Arc::new(corrected);
                     Ok::<_, retouch::Cancelled>((o, p.faces.iter().any(Face::has_landmarks), warning(p)))
                 })();
                 match result {
@@ -152,14 +155,14 @@ fn worker(rx: Receiver<Job>, tx: Sender<Ev>, ctx: egui::Context, max_side: u32) 
                     _ => send(Ev::Cancelled { gen }),
                 }
             }
-            Cmd::Export { path, s, protect, acne } => {
+            Cmd::Export { path, s, protect, acne, spots } => {
                 let result = (|| {
                     ctl.check().map_err(|_| "Сохранение отменено".to_string())?;
                     let mut rgb = full.as_ref().ok_or("Нет открытого кадра")?.clone();
                     prepare_selected(&mut preview, &mut prep, &mut cache, protect);
                     let p = prep.as_ref().ok_or("Нет открытого кадра")?;
                     if s > 0.0 { if let Some(msg) = warning(p) { return Err(msg.into()); } }
-                    photo::export_heal(&mut rgb, p, s, acne, &mut cache, &ctl).map_err(|_| "Сохранение отменено".to_string())?;
+                    photo::export_heal(&mut rgb, p, s, acne, &spots, &mut cache, &ctl).map_err(|_| "Сохранение отменено".to_string())?;
                     save_rgb(&path, &rgb)
                 })();
                 match result {
@@ -190,7 +193,7 @@ fn worker(rx: Receiver<Job>, tx: Sender<Ev>, ctx: egui::Context, max_side: u32) 
                                 return Err(msg.into());
                             }
                         }
-                        photo::export_heal(&mut rgb, &prepared, s, acne, &mut Cache::default(), &sub).map_err(|_| "Отменено".to_string())?;
+                        photo::export_heal(&mut rgb, &prepared, s, acne, &[], &mut Cache::default(), &sub).map_err(|_| "Отменено".to_string())?;
                         save_rgb(&unique(&dir, &stem), &rgb)
                     })();
                     match result {
@@ -240,6 +243,9 @@ struct App {
     zoom: f32,
     pan: egui::Vec2,
     fit: bool,
+    brush_enabled: bool,
+    brush_radius: f32,
+    manual_spots: Vec<Spot>,
     cur: Option<PathBuf>,
     /// служебное: прямоугольники крестиков в ленте (только для headless-тестов)
     #[cfg(test)]
@@ -294,7 +300,7 @@ impl App {
         let mut app = App {
             tx, thumbs, rx, ctl: Ctl::new(), items: vec![], sel: None, strength: 0.45, healed: false, protect: true, acne: false, gen: 0, busy: false, writing: false, last_change: None,
             orig: None, res: None, mask_tex: None, show_mask: false, mask_opacity: 0.68, size: (0, 0), full_size: (0, 0), status: "Нет выбранного файла".into(), show_orig: false, zoom: 1.0,
-            pan: egui::Vec2::ZERO, fit: true, cur: None,
+            pan: egui::Vec2::ZERO, fit: true, brush_enabled: false, brush_radius: 18.0, manual_spots: Vec::new(), cur: None,
             #[cfg(test)]
             close_rects: Vec::new(),
             #[cfg(test)]
@@ -353,6 +359,8 @@ impl App {
         self.last_change = None;
         self.show_orig = false;
         self.fit = true;
+        self.manual_spots.clear();
+        self.brush_enabled = false;
     }
     fn select(&mut self, i: usize) {
         if self.writing || i >= self.items.len() { return; }
@@ -369,10 +377,10 @@ impl App {
         self.start(Cmd::Load { gen: self.gen, path });
     }
     fn run(&mut self) {
-        if self.orig.is_none() || !self.healed || self.writing { return; }
+        if self.orig.is_none() || (!self.healed && self.manual_spots.is_empty()) || self.writing { return; }
         self.gen += 1;
         self.show_orig = false;
-        self.start(Cmd::Run { gen: self.gen, s: self.strength, protect: self.protect, acne: self.acne });
+        self.start(Cmd::Run { gen: self.gen, s: if self.healed { self.strength } else { 0.0 }, protect: self.protect, acne: self.acne, spots: self.manual_spots.clone() });
     }
     fn save_current(&mut self) {
         let Some(src) = self.cur.clone() else { return };
@@ -380,7 +388,7 @@ impl App {
         let Some(dest) = pick_save_path(&src, &stem) else { return };
         self.writing = true;
         self.status = "Сохранение в полном разрешении…".into();
-        self.start(Cmd::Export { path: dest, s: self.strength, protect: self.protect, acne: self.acne });
+        self.start(Cmd::Export { path: dest, s: if self.healed { self.strength } else { 0.0 }, protect: self.protect, acne: self.acne, spots: self.manual_spots.clone() });
     }
     fn batch(&mut self) {
         if self.items.is_empty() {
@@ -535,6 +543,13 @@ impl App {
                         self.healed = true;
                         self.run();
                     }
+                    if button(ui, "Кисть", self.brush_enabled, loaded && !self.writing).on_hover_text("Ретушь пятен с восстановлением текстуры. Колесо — масштаб, Alt + колесо — размер кисти").clicked() {
+                        self.brush_enabled = !self.brush_enabled;
+                        self.show_orig = false;
+                    }
+                    if self.brush_enabled {
+                        ui.label(RichText::new(format!("Кисть {:.0}px", self.brush_radius)).size(13.0).color(MUTED));
+                    }
                     let resp_orig = button(ui, "Оригинал", self.show_orig, self.res.is_some())
                         .on_hover_text("Переключить между оригиналом и ретушью");
                     #[cfg(test)]
@@ -641,25 +656,56 @@ impl App {
                     self.pan = egui::Vec2::ZERO;
 
                 }
+                let r = egui::Rect::from_center_size(canvas.center() + self.pan, egui::vec2(iw, ih) * self.zoom);
                 if resp.hovered() {
-                    let sc = ui.input(|i| i.smooth_scroll_delta.y);
+                    let (sc, alt) = ui.input(|i| (i.smooth_scroll_delta.y, i.modifiers.alt));
                     if sc != 0.0 {
-                        self.fit = false;
-                        let old = self.zoom;
-                        self.zoom = (self.zoom * (1.0 + sc * 0.002)).clamp(0.05, 16.0);
-                        if let Some(m) = resp.hover_pos() {
-                            let c = canvas.center() + self.pan;
-                            self.pan += (m - c) * (1.0 - self.zoom / old);
+                        if alt && self.brush_enabled {
+                            self.brush_radius = (self.brush_radius - sc * 0.08).clamp(2.0, 180.0);
+                        } else {
+                            self.fit = false;
+                            let old = self.zoom;
+                            self.zoom = (self.zoom * (1.0 + sc * 0.002)).clamp(0.05, 16.0);
+                            if let Some(m) = resp.hover_pos() {
+                                let c = canvas.center() + self.pan;
+                                self.pan += (m - c) * (1.0 - self.zoom / old);
+                            }
                         }
                     }
                 }
-                if resp.dragged() {
+                if self.brush_enabled && resp.dragged() {
+                    if let Some(pos) = resp.interact_pointer_pos() {
+                        if r.contains(pos) {
+                            let spot = Spot {
+                                x: ((pos.x-r.left())/r.width()*iw).clamp(0.0, iw-1.0),
+                                y: ((pos.y-r.top())/r.height()*ih).clamp(0.0, ih-1.0),
+                                radius: self.brush_radius,
+                            };
+                            let add = self.manual_spots.last().map(|p| {
+                                let dx=p.x-spot.x; let dy=p.y-spot.y;
+                                dx*dx+dy*dy > (self.brush_radius*0.22).powi(2)
+                            }).unwrap_or(true);
+                            if add {
+                                self.manual_spots.push(spot);
+                                self.last_change = Some(Instant::now());
+                                self.show_orig = false;
+                            }
+                        }
+                    }
+                } else if resp.dragged() {
                     self.fit = false;
                     self.pan += ui.input(|i| i.pointer.delta());
                 }
-                let r = egui::Rect::from_center_size(canvas.center() + self.pan, egui::vec2(iw, ih) * self.zoom);
                 let t = if self.show_orig { orig } else { self.res.as_ref().unwrap_or(orig) };
                 ui.painter_at(canvas).image(t.id(), r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+                if self.brush_enabled {
+                    if let Some(pos) = resp.hover_pos() {
+                        if r.contains(pos) {
+                            ui.painter_at(canvas).circle_stroke(pos, self.brush_radius*self.zoom,
+                                egui::Stroke::new(1.5, Color32::from_rgb(255, 220, 170)));
+                        }
+                    }
+                }
                 if self.show_mask { if let Some(mask) = &self.mask_tex { ui.painter_at(canvas).image(mask.id(), r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::from_white_alpha((self.mask_opacity.clamp(0.0, 1.0) * 255.0) as u8)); } }
             } else {
                 painter.text(rect.center() - egui::vec2(0.0, 150.0), egui::Align2::CENTER_CENTER, "Простая ретушь. Ничего лишнего.", egui::FontId::proportional(26.0), Color32::WHITE);
@@ -793,6 +839,9 @@ mod tests {
             zoom: 1.0,
             pan: egui::Vec2::ZERO,
             fit: true,
+            brush_enabled: false,
+            brush_radius: 18.0,
+            manual_spots: Vec::new(),
             cur: None,
             close_rects: Vec::new(),
             top_buttons: Vec::new(),

@@ -465,6 +465,70 @@ fn heal_pass(
     Ok(HealResult { img: out, count: repaired, mask: best })
 }
 
+
+/// A manually placed local retouch dab in analysis-image coordinates.
+#[derive(Clone, Copy, Debug)]
+pub struct Spot { pub x: f32, pub y: f32, pub radius: f32 }
+
+/// Reconstruct local tone from a clean annulus while retaining original pore detail.
+pub fn manual_retouch(img: &Img, skin: &[f32], clean: &[f32], exclusion: &[f32],
+    spots: &[Spot], strength: f32, ctl: &Ctl) -> Result<Img, Cancelled> {
+    if spots.is_empty() || strength <= 0.0 { return Ok(img.clone()); }
+    let (w,h)=(img.w,img.h);
+    if w==0 || h==0 { return Ok(img.clone()); }
+    let mut out=img.clone();
+    let mut coverage=vec![0.0f32;w*h];
+    let tone:Vec<Plane>=(0..3).map(|ch| blur(&img.plane(ch),w,h,1.5)).collect();
+    let base=if clean.len()==w*h {clean} else {skin};
+    for (si,spot) in spots.iter().enumerate() {
+        ctl.check()?;
+        let radius=spot.radius.clamp(2.0,180.0);
+        let (cx,cy)=(spot.x,spot.y);
+        if cx<0.0 || cy<0.0 || cx>=w as f32 || cy>=h as f32 {continue;}
+        let pad=(radius*1.9).ceil() as i32;
+        let (x0,y0)=((cx as i32-pad).max(0),(cy as i32-pad).max(0));
+        let (x1,y1)=((cx as i32+pad).min(w as i32-1),(cy as i32+pad).min(h as i32-1));
+        let mut samples=Vec::new();
+        for py in (y0..=y1).step_by(2) { for px in (x0..=x1).step_by(2) {
+            let dx=(px as f32-cx)/radius; let dy=(py as f32-cy)/radius; let d2=dx*dx+dy*dy;
+            if d2<1.3225 || d2>9.0 {continue;}
+            let i=py as usize*w+px as usize;
+            if base.get(i).copied().unwrap_or(0.0)<0.55 || skin.get(i).copied().unwrap_or(0.0)<0.45
+                || exclusion.get(i).copied().unwrap_or(0.0)>0.25 {continue;}
+            samples.push(([1.0,dx,dy],[tone[0][i],tone[1][i],tone[2][i]],1.0/(0.20+d2)));
+        }}
+        let Some(fit)=fit_tone(&samples,None).and_then(|f|fit_tone(&samples,Some(f))) else {continue;};
+        let xa=(cx-radius*1.08).floor().max(0.0) as usize;
+        let xb=(cx+radius*1.08).ceil().min((w-1) as f32) as usize;
+        let ya=(cy-radius*1.08).floor().max(0.0) as usize;
+        let yb=(cy+radius*1.08).ceil().min((h-1) as f32) as usize;
+        for py in ya..=yb { for px in xa..=xb {
+            let dx=(px as f32-cx)/radius; let dy=(py as f32-cy)/radius; let d=(dx*dx+dy*dy).sqrt();
+            if d>=1.08 {continue;}
+            let i=py*w+px;
+            if skin.get(i).copied().unwrap_or(0.0)<0.35 || exclusion.get(i).copied().unwrap_or(0.0)>0.25 {continue;}
+            let alpha=(1.0-smoothstep(0.72,1.08,d))*strength.clamp(0.0,1.0);
+            if alpha<=coverage[i] {continue;}
+            let mut delta=[0.0f32;3];
+            for ch in 0..3 {delta[ch]=fit[ch][0]+fit[ch][1]*dx+fit[ch][2]*dy-tone[ch][i];}
+            let l=0.299*delta[0]+0.587*delta[1]+0.114*delta[2];
+            let amount=delta.iter().fold(0.0f32,|v,d|v.max(d.abs()));
+            let limit=if amount>0.18 {0.18/amount} else {1.0};
+            for ch in 0..3 {
+                let original=img.d[3*i+ch];
+                let texture=(original-tone[ch][i]).abs();
+                let retain=1.0-0.72*smoothstep(0.013,0.065,texture);
+                let chroma=l+(delta[ch]-l)*0.90;
+                out.d[3*i+ch]=(original+alpha*(chroma*limit-(1.0-retain)*(original-tone[ch][i]))).clamp(0.0,1.0);
+            }
+            coverage[i]=alpha;
+        }}
+        ctl.scoped(si as f32/spots.len() as f32,1.0/spots.len() as f32).set(1.0);
+    }
+    ctl.set(1.0);
+    Ok(out)
+}
+
 // Weighted plane fit with an optional robust second iteration. The first-order
 // term keeps the light/shadow slope going through the repair instead of
 // replacing it with the average colour of a ring.
