@@ -245,6 +245,7 @@ struct App {
     fit: bool,
     brush_enabled: bool,
     show_support: bool,
+    show_about: bool,
     brush_radius: f32,
     manual_spots: Vec<Spot>,
     stroke_starts: Vec<usize>,
@@ -302,7 +303,7 @@ impl App {
         let mut app = App {
             tx, thumbs, rx, ctl: Ctl::new(), items: vec![], sel: None, strength: 0.45, healed: false, protect: true, acne: false, gen: 0, busy: false, writing: false, last_change: None,
             orig: None, res: None, mask_tex: None, show_mask: false, mask_opacity: 0.68, size: (0, 0), full_size: (0, 0), status: "Нет выбранного файла".into(), show_orig: false, zoom: 1.0,
-            pan: egui::Vec2::ZERO, fit: true, brush_enabled: false, show_support: false, brush_radius: 18.0, manual_spots: Vec::new(), stroke_starts: Vec::new(), cur: None,
+            pan: egui::Vec2::ZERO, fit: true, brush_enabled: false, show_support: false, show_about: false, brush_radius: 18.0, manual_spots: Vec::new(), stroke_starts: Vec::new(), cur: None,
             #[cfg(test)]
             close_rects: Vec::new(),
             #[cfg(test)]
@@ -545,7 +546,7 @@ impl App {
                     let narrow = ui.available_width() < 1050.0;
                     ui.spacing_mut().item_spacing.x = if narrow { 4.0 } else { 7.0 };
                     ui.spacing_mut().button_padding.x = if narrow { 5.0 } else { 9.0 };
-                    ui.add_space(egui::vec2(0.0, 7.0));
+                    ui.add_space(7.0);
                     ui.label(RichText::new("RETOUCH").size(22.0).strong().color(Color32::WHITE));
                     ui.label(RichText::new("STUDIO").size(22.0).strong().color(AMBER));
                     ui.add_space(9.0);
@@ -598,24 +599,11 @@ impl App {
                     if button(ui, "Пакетный JPEG", true, !self.items.is_empty() && !self.busy).clicked() {
                         self.batch();
                     }
-                    ui.allocate_ui_with_layout(
-                        egui::vec2(ui.available_width(), 48.0),
-                        egui::Layout::right_to_left(egui::Align::Center),
-                        |ui| {
-                            let (coffee_rect, _) = ui.allocate_exact_size(egui::vec2(48.0, 42.0), egui::Sense::hover());
-                            let coffee = ui.interact(coffee_rect, ui.make_persistent_id("support_coffee_button"), egui::Sense::click());
-                            if coffee.hovered() { ui.painter().rect_filled(coffee_rect, 7.0, PANEL); }
-                            let p = ui.painter();
-                            let cup = egui::Rect::from_min_max(coffee_rect.min + egui::vec2(10.0, 17.0), coffee_rect.min + egui::vec2(34.0, 33.0));
-                            p.rect_filled(cup, 3.0, Color32::from_rgb(230, 145, 35));
-                            p.rect_stroke(cup, 3.0, egui::Stroke::new(1.5, Color32::from_rgb(255, 220, 170)));
-                            p.circle_stroke(coffee_rect.min + egui::vec2(36.0, 23.0), 5.0, egui::Stroke::new(3.0, Color32::from_rgb(230, 145, 35)));
-                            p.line_segment([coffee_rect.min + egui::vec2(16.0, 12.0), coffee_rect.min + egui::vec2(13.0, 7.0)], egui::Stroke::new(2.0, Color32::LIGHT_GRAY));
-                            p.line_segment([coffee_rect.min + egui::vec2(24.0, 12.0), coffee_rect.min + egui::vec2(21.0, 7.0)], egui::Stroke::new(2.0, Color32::LIGHT_GRAY));
-                            p.line_segment([coffee_rect.min + egui::vec2(31.0, 12.0), coffee_rect.min + egui::vec2(28.0, 7.0)], egui::Stroke::new(2.0, Color32::LIGHT_GRAY));
-                            if coffee.clicked() { self.show_support = true; }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if button(ui, "◈  О программе", false, true).clicked() {
+                            self.show_about = true;
                         }
-                    );
+                    });
                     if self.busy && button(ui, "Отмена", false, true).clicked() {
                         self.ctl.cancel.store(true, Ordering::Relaxed);
                         self.status = "Отмена…".into();
@@ -627,6 +615,24 @@ impl App {
             self.top_buttons = top_buttons;
         }
 
+
+        if self.show_about {
+            egui::Window::new("О программе — Retouch Studio")
+                .collapsible(false).resizable(false).default_width(360.0)
+                .open(&mut self.show_about).show(ctx, |ui| {
+                    ui.vertical_centered(|ui| {
+                        ui.heading(RichText::new("RETOUCH STUDIO").size(23.0).strong().color(Color32::WHITE));
+                        ui.label(RichText::new("Инструмент интеллектуальной ретуши фотографий").color(Color32::from_rgb(205, 211, 220)));
+                        ui.add_space(14.0);
+                        if button(ui, "Поддержать разработчика", true, true).clicked() {
+                            self.show_support = true;
+                            self.show_about = false;
+                        }
+                        ui.add_space(6.0);
+                        ui.hyperlink_to("Связаться с разработчиком ВКонтакте", "https://vk.ru/mono2mono");
+                    });
+                });
+        }
 
         if self.show_support {
             egui::Window::new("Поддержать Retouch Studio").collapsible(false).resizable(false).default_width(430.0)
