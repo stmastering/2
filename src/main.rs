@@ -244,6 +244,7 @@ struct App {
     pan: egui::Vec2,
     fit: bool,
     brush_enabled: bool,
+    show_support: bool,
     brush_radius: f32,
     manual_spots: Vec<Spot>,
     stroke_starts: Vec<usize>,
@@ -301,7 +302,7 @@ impl App {
         let mut app = App {
             tx, thumbs, rx, ctl: Ctl::new(), items: vec![], sel: None, strength: 0.45, healed: false, protect: true, acne: false, gen: 0, busy: false, writing: false, last_change: None,
             orig: None, res: None, mask_tex: None, show_mask: false, mask_opacity: 0.68, size: (0, 0), full_size: (0, 0), status: "Нет выбранного файла".into(), show_orig: false, zoom: 1.0,
-            pan: egui::Vec2::ZERO, fit: true, brush_enabled: false, brush_radius: 18.0, manual_spots: Vec::new(), stroke_starts: Vec::new(), cur: None,
+            pan: egui::Vec2::ZERO, fit: true, brush_enabled: false, show_support: false, brush_radius: 18.0, manual_spots: Vec::new(), stroke_starts: Vec::new(), cur: None,
             #[cfg(test)]
             close_rects: Vec::new(),
             #[cfg(test)]
@@ -588,12 +589,14 @@ impl App {
                     let r = ui.add_enabled(loaded && !self.writing, egui::Slider::new(&mut self.strength, 0.0..=1.0).show_value(false));
                     if r.changed() { self.last_change = Some(Instant::now()); }
                     ui.label(RichText::new(format!("{:.0}%", self.strength * 100.0)).size(14.0));
+                    ui.add_space(19.0);
                     if button(ui, "Сохранить", false, loaded && !self.busy).clicked() {
                         self.save_current();
                     }
                     if button(ui, "Пакетный JPEG", true, !self.items.is_empty() && !self.busy).clicked() {
                         self.batch();
                     }
+                    if button(ui, "Разработчик: Александр Парамонов", false, true).clicked() { self.show_support = true; }
                     if self.busy && button(ui, "Отмена", false, true).clicked() {
                         self.ctl.cancel.store(true, Ordering::Relaxed);
                         self.status = "Отмена…".into();
@@ -603,6 +606,35 @@ impl App {
         #[cfg(test)]
         {
             self.top_buttons = top_buttons;
+        }
+
+
+        if self.show_support {
+            egui::Window::new("Поддержать Retouch Studio").collapsible(false).resizable(false).default_width(430.0)
+                .open(&mut self.show_support).show(ctx, |ui| {
+                    ui.vertical_centered(|ui| {
+                        ui.heading(RichText::new("Александр Парамонов").color(AMBER));
+                        ui.add_space(8.0);
+                        ui.label("Программа разрабатывается и улучшается благодаря вашей поддержке.");
+                        ui.label("Сделайте небольшое пожертвование на любую сумму.");
+                        ui.add_space(10.0);
+                        ui.label("Наведите камеру телефона на QR-код для пожертвования");
+                        let qr_hex = "QRHEX";
+                        let mut bits = Vec::new();
+                        for ch in qr_hex.chars() { if let Some(v) = ch.to_digit(16) { for shift in (0..4).rev() { bits.push((v >> shift) & 1 == 1); } } }
+                        let (r, _) = ui.allocate_exact_size(egui::vec2(246.0,246.0), egui::Sense::hover());
+                        ui.painter().rect_filled(r,0.0,Color32::WHITE);
+                        let cell = r.width()/41.0;
+                        for y in 0..41 { for x in 0..41 { if bits.get(y*41+x).copied().unwrap_or(false) {
+                            ui.painter().rect_filled(egui::Rect::from_min_size(r.min+egui::vec2(x as f32*cell,y as f32*cell),egui::vec2(cell+0.2,cell+0.2)),0.0,Color32::BLACK);
+                        } } }
+                        ui.add_space(8.0);
+                        ui.label("Также вы можете написать мне сообщение о том, какие изменения хотели бы видеть в программе.");
+                        if ui.button("Открыть страницу ВКонтакте").clicked() {
+                            ui.ctx().open_url(egui::OpenUrl { url: "https://vk.ru/mono2mono".into(), new_tab: true });
+                        }
+                    });
+                });
         }
 
         // Защита лица выбирается автоматически отдельно для каждого изображения.
