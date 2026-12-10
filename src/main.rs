@@ -1002,6 +1002,7 @@ mod tests {
             fit: true,
             brush_enabled: false,
             show_support: false,
+            show_about: false,
             brush_radius: 18.0,
             manual_spots: Vec::new(),
             stroke_starts: Vec::new(),
