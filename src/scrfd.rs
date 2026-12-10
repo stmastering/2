@@ -23,6 +23,9 @@ struct DetectionStats {
     accepted: usize,
     finite_scores: usize,
     max_scores: [f32; 3],
+    score_ge_030: usize,
+    score_ge_040: usize,
+    score_ge_050: usize,
 }
 impl DetectionStats {
     fn add(&mut self, other: Self) {
@@ -35,11 +38,15 @@ impl DetectionStats {
         self.accepted += other.accepted;
         self.finite_scores += other.finite_scores;
         for i in 0..3 { self.max_scores[i] = self.max_scores[i].max(other.max_scores[i]); }
+        self.score_ge_030 += other.score_ge_030;
+        self.score_ge_040 += other.score_ge_040;
+        self.score_ge_050 += other.score_ge_050;
     }
     fn report(self, selected: usize) -> String {
-        format!("SCRFD: views={}, anchors={}, finite scores={}, max score [8/16/32]={:.4}/{:.4}/{:.4}, score≥{:.2}: {}, bad bounds={}, box/landmarks rejected={}, geometry rejected={}, accepted={}, after NMS={}",
+        format!("SCRFD: views={}, anchors={}, finite scores={}, max score [8/16/32]={:.4}/{:.4}/{:.4}, counts ≥0.30/0.40/0.50={}/{}/{}, score≥{:.2}: {}, bad bounds={}, box/landmarks rejected={}, geometry rejected={}, accepted={}, after NMS={}",
             self.views, self.anchors, self.finite_scores,
             self.max_scores[0], self.max_scores[1], self.max_scores[2],
+            self.score_ge_030, self.score_ge_040, self.score_ge_050,
             SCORE_THRESHOLD, self.above_threshold, self.invalid_bounds,
             self.implausible_box, self.implausible_geometry, self.accepted, selected)
     }
@@ -145,6 +152,9 @@ fn infer_view(img: &Img, offset_x: usize, offset_y: usize, full_width: usize) ->
             if raw_score.is_finite() {
                 stats.finite_scores += 1;
                 stats.max_scores[level] = stats.max_scores[level].max(raw_score);
+                if raw_score >= 0.30 { stats.score_ge_030 += 1; }
+                if raw_score >= 0.40 { stats.score_ge_040 += 1; }
+                if raw_score >= 0.50 { stats.score_ge_050 += 1; }
             }
             let score=raw_score.clamp(0.0,1.0);
             if !score.is_finite() || score<SCORE_THRESHOLD { continue; }
