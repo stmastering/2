@@ -596,7 +596,18 @@ impl App {
                     if button(ui, "Пакетный JPEG", true, !self.items.is_empty() && !self.busy).clicked() {
                         self.batch();
                     }
-                    if button(ui, "Разработчик: Александр Парамонов", false, true).clicked() { self.show_support = true; }
+                    let (coffee_rect, _) = ui.allocate_exact_size(egui::vec2(48.0, 42.0), egui::Sense::hover());
+                    let coffee = ui.interact(coffee_rect, ui.make_persistent_id("support_coffee_button"), egui::Sense::click());
+                    if coffee.hovered() { ui.painter().rect_filled(coffee_rect, 7.0, HOVER); }
+                    let p = ui.painter();
+                    let cup = egui::Rect::from_min_max(coffee_rect.min + egui::vec2(10.0, 17.0), coffee_rect.min + egui::vec2(34.0, 33.0));
+                    p.rect_filled(cup, 3.0, Color32::from_rgb(230, 145, 35));
+                    p.rect_stroke(cup, 3.0, egui::Stroke::new(1.5, Color32::from_rgb(255, 220, 170)));
+                    p.circle_stroke(coffee_rect.min + egui::vec2(36.0, 23.0), 5.0, egui::Stroke::new(3.0, Color32::from_rgb(230, 145, 35)));
+                    p.line_segment([coffee_rect.min + egui::vec2(16.0, 12.0), coffee_rect.min + egui::vec2(13.0, 7.0)], egui::Stroke::new(2.0, Color32::LIGHT_GRAY));
+                    p.line_segment([coffee_rect.min + egui::vec2(24.0, 12.0), coffee_rect.min + egui::vec2(21.0, 7.0)], egui::Stroke::new(2.0, Color32::LIGHT_GRAY));
+                    p.line_segment([coffee_rect.min + egui::vec2(31.0, 12.0), coffee_rect.min + egui::vec2(28.0, 7.0)], egui::Stroke::new(2.0, Color32::LIGHT_GRAY));
+                    if coffee.clicked() { self.show_support = true; }
                     if self.busy && button(ui, "Отмена", false, true).clicked() {
                         self.ctl.cancel.store(true, Ordering::Relaxed);
                         self.status = "Отмена…".into();
@@ -612,22 +623,68 @@ impl App {
         if self.show_support {
             egui::Window::new("Поддержать Retouch Studio").collapsible(false).resizable(false).default_width(430.0)
                 .open(&mut self.show_support).show(ctx, |ui| {
+                    ui.visuals_mut().override_text_color = Some(Color32::from_rgb(235, 238, 242));
                     ui.vertical_centered(|ui| {
-                        ui.heading(RichText::new("Александр Парамонов").color(AMBER));
+                        ui.heading(RichText::new("Поддержать разработку").color(Color32::from_rgb(255, 190, 105)));
                         ui.add_space(8.0);
                         ui.label("Программа разрабатывается и улучшается благодаря вашей поддержке.");
                         ui.label("Сделайте небольшое пожертвование на любую сумму.");
                         ui.add_space(10.0);
                         ui.label("Наведите камеру телефона на QR-код для пожертвования");
-                        let qr_hex = "QRHEX";
-                        let mut bits = Vec::new();
-                        for ch in qr_hex.chars() { if let Some(v) = ch.to_digit(16) { for shift in (0..4).rev() { bits.push((v >> shift) & 1 == 1); } } }
-                        let (r, _) = ui.allocate_exact_size(egui::vec2(246.0,246.0), egui::Sense::hover());
-                        ui.painter().rect_filled(r,0.0,Color32::WHITE);
-                        let cell = r.width()/41.0;
-                        for y in 0..41 { for x in 0..41 { if bits.get(y*41+x).copied().unwrap_or(false) {
-                            ui.painter().rect_filled(egui::Rect::from_min_size(r.min+egui::vec2(x as f32*cell,y as f32*cell),egui::vec2(cell+0.2,cell+0.2)),0.0,Color32::BLACK);
-                        } } }
+                        let qr_rows = "11111110011100111001000100001101001111111
+10000010010101100010101000010100101000001
+10111010111110101000000110101110001011101
+10111010100111000010011010010001001011101
+10111010110100010101100100101011101011101
+10000010101111010100101001010100001000001
+11111110101010101010101010101010101111111
+00000000111100000000110110000001000000000
+10111110011001101100001011110100101111100
+10011001010110010101000100001001101010101
+00001111101101001000110000111010110110010
+10010101000110010000111010100001110011010
+11010110110000110100001001110101010101110
+11010101100001011010101010111010001110001
+01110010111100011011001001000100110111110
+01110000010101110011111010001000001001011
+10011111010101001111101011100110110100110
+00001101110100100101010001000001001111111
+10011110111001101100110001111010110011000
+11100101010011100110111111010000001010001
+11001111010000011001110100101010000101101
+11110001100111100011101100001001111010011
+01000011100011111110000000111100110010000
+01101100000110101011111010101001100010010
+00011111111010001101100111101101010101111
+01100100011001010001110100101101001011001
+00010010101101101110011010010100110110010
+11000101101000011011010110101011100001010
+10100010110010010100101011101101110001110
+10000000100010100010010000110011001110101
+10111111001110111010111110011100111100000
+10010001110001100010010100110000011101000
+10100111010011101110101111111110111110100
+00000000110111111001000100000101100011011
+11111110001000110010101010011101101011110
+10000010101100000000100100110110100010000
+10111010111111100010011110011000111111100
+10111010101011110100100100100010110100000
+10111010101110001010101001011101011110000
+10000010001101000000110000000001000010010
+11111110111111001110101011100111000111100".lines().collect::<Vec<_>>();
+                        let module = 6.0_f32;
+                        let quiet = 4.0_f32 * module;
+                        let side = 49.0_f32 * module;
+                        let (r, _) = ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::hover());
+                        ui.painter().rect_filled(r, 0.0, Color32::WHITE);
+                        for (y, row) in qr_rows.iter().enumerate() {
+                            for (x, bit) in row.bytes().enumerate() {
+                                if bit == b'1' {
+                                    let pos = r.min + egui::vec2(quiet + x as f32 * module, quiet + y as f32 * module);
+                                    ui.painter().rect_filled(egui::Rect::from_min_size(pos, egui::vec2(module, module)), 0.0, Color32::BLACK);
+                                }
+                            }
+                        }
                         ui.add_space(8.0);
                         ui.label("Также вы можете написать мне сообщение о том, какие изменения хотели бы видеть в программе.");
                         if ui.button("Открыть страницу ВКонтакте").clicked() {
