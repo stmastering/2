@@ -544,7 +544,7 @@ impl App {
             .show(ctx, |ui| {
                 // Отступ сверху центрирует ряд кнопок по вертикали внутри серой панели.
                 ui.add_space(12.0);
-                ui.horizontal_wrapped(|ui| {
+                ui.horizontal(|ui| {
                     let narrow = ui.available_width() < 1050.0;
                     ui.spacing_mut().item_spacing.x = if narrow { 4.0 } else { 7.0 };
                     ui.spacing_mut().button_padding.x = if narrow { 5.0 } else { 9.0 };
