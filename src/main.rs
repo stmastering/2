@@ -246,6 +246,7 @@ struct App {
     brush_enabled: bool,
     brush_radius: f32,
     manual_spots: Vec<Spot>,
+    stroke_starts: Vec<usize>,
     cur: Option<PathBuf>,
     /// служебное: прямоугольники крестиков в ленте (только для headless-тестов)
     #[cfg(test)]
@@ -300,7 +301,7 @@ impl App {
         let mut app = App {
             tx, thumbs, rx, ctl: Ctl::new(), items: vec![], sel: None, strength: 0.45, healed: false, protect: true, acne: false, gen: 0, busy: false, writing: false, last_change: None,
             orig: None, res: None, mask_tex: None, show_mask: false, mask_opacity: 0.68, size: (0, 0), full_size: (0, 0), status: "Нет выбранного файла".into(), show_orig: false, zoom: 1.0,
-            pan: egui::Vec2::ZERO, fit: true, brush_enabled: false, brush_radius: 18.0, manual_spots: Vec::new(), cur: None,
+            pan: egui::Vec2::ZERO, fit: true, brush_enabled: false, brush_radius: 18.0, manual_spots: Vec::new(), stroke_starts: Vec::new(), cur: None,
             #[cfg(test)]
             close_rects: Vec::new(),
             #[cfg(test)]
@@ -360,6 +361,7 @@ impl App {
         self.show_orig = false;
         self.fit = true;
         self.manual_spots.clear();
+        self.stroke_starts.clear();
         self.brush_enabled = false;
     }
     fn select(&mut self, i: usize) {
@@ -381,6 +383,13 @@ impl App {
         self.gen += 1;
         self.show_orig = false;
         self.start(Cmd::Run { gen: self.gen, s: if self.healed { self.strength } else { 0.0 }, protect: self.protect, acne: self.acne, spots: self.manual_spots.clone() });
+    }
+    fn undo_last_stroke(&mut self) {
+        if let Some(start) = self.stroke_starts.pop() {
+            self.manual_spots.truncate(start);
+            self.last_change = Some(Instant::now());
+            self.show_orig = false;
+        }
     }
     fn save_current(&mut self) {
         let Some(src) = self.cur.clone() else { return };
@@ -517,6 +526,10 @@ impl App {
                 ctx.request_repaint_after(Duration::from_millis(50));
             }
         }
+        let undo_pressed = ctx.input(|i| (i.modifiers.ctrl || i.modifiers.command) && i.key_pressed(egui::Key::Z));
+        if undo_pressed && !self.stroke_starts.is_empty() && !self.writing {
+            self.undo_last_stroke();
+        }
         if self.busy {
             ctx.request_repaint_after(Duration::from_millis(50));
         }
@@ -549,6 +562,10 @@ impl App {
                     }
                     if self.brush_enabled {
                         ui.label(RichText::new(format!("Кисть {:.0}px", self.brush_radius)).size(13.0).color(MUTED));
+                    }
+                    if button(ui, "Шаг назад", false, !self.stroke_starts.is_empty() && !self.writing)
+                        .on_hover_text("Отменить последний штрих кисти (Ctrl+Z)").clicked() {
+                        self.undo_last_stroke();
                     }
                     let resp_orig = button(ui, "Оригинал", self.show_orig, self.res.is_some())
                         .on_hover_text("Переключить между оригиналом и ретушью");
@@ -672,6 +689,9 @@ impl App {
                             }
                         }
                     }
+                }
+                if self.brush_enabled && resp.drag_started() {
+                    self.stroke_starts.push(self.manual_spots.len());
                 }
                 if self.brush_enabled && resp.dragged() {
                     if let Some(pos) = resp.interact_pointer_pos() {
@@ -842,6 +862,7 @@ mod tests {
             brush_enabled: false,
             brush_radius: 18.0,
             manual_spots: Vec::new(),
+            stroke_starts: Vec::new(),
             cur: None,
             close_rects: Vec::new(),
             top_buttons: Vec::new(),

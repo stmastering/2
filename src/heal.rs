@@ -471,7 +471,7 @@ fn heal_pass(
 pub struct Spot { pub x: f32, pub y: f32, pub radius: f32 }
 
 /// Reconstruct local tone from a clean annulus while retaining original pore detail.
-pub fn manual_retouch(img: &Img, skin: &[f32], clean: &[f32], exclusion: &[f32],
+pub fn manual_retouch(img: &Img, _skin: &[f32], _clean: &[f32], _exclusion: &[f32],
     spots: &[Spot], strength: f32, ctl: &Ctl) -> Result<Img, Cancelled> {
     if spots.is_empty() || strength <= 0.0 { return Ok(img.clone()); }
     let (w,h)=(img.w,img.h);
@@ -479,7 +479,6 @@ pub fn manual_retouch(img: &Img, skin: &[f32], clean: &[f32], exclusion: &[f32],
     let mut out=img.clone();
     let mut coverage=vec![0.0f32;w*h];
     let tone:Vec<Plane>=(0..3).map(|ch| blur(&img.plane(ch),w,h,1.5)).collect();
-    let base=if clean.len()==w*h {clean} else {skin};
     for (si,spot) in spots.iter().enumerate() {
         ctl.check()?;
         let radius=spot.radius.clamp(2.0,180.0);
@@ -493,8 +492,6 @@ pub fn manual_retouch(img: &Img, skin: &[f32], clean: &[f32], exclusion: &[f32],
             let dx=(px as f32-cx)/radius; let dy=(py as f32-cy)/radius; let d2=dx*dx+dy*dy;
             if d2<1.3225 || d2>9.0 {continue;}
             let i=py as usize*w+px as usize;
-            if base.get(i).copied().unwrap_or(0.0)<0.55 || skin.get(i).copied().unwrap_or(0.0)<0.45
-                || exclusion.get(i).copied().unwrap_or(0.0)>0.25 {continue;}
             samples.push(([1.0,dx,dy],[tone[0][i],tone[1][i],tone[2][i]],1.0/(0.20+d2)));
         }}
         let Some(fit)=fit_tone(&samples,None).and_then(|f|fit_tone(&samples,Some(f))) else {continue;};
@@ -506,7 +503,6 @@ pub fn manual_retouch(img: &Img, skin: &[f32], clean: &[f32], exclusion: &[f32],
             let dx=(px as f32-cx)/radius; let dy=(py as f32-cy)/radius; let d=(dx*dx+dy*dy).sqrt();
             if d>=1.08 {continue;}
             let i=py*w+px;
-            if skin.get(i).copied().unwrap_or(0.0)<0.35 || exclusion.get(i).copied().unwrap_or(0.0)>0.25 {continue;}
             let alpha=(1.0-smoothstep(0.72,1.08,d))*strength.clamp(0.0,1.0);
             if alpha<=coverage[i] {continue;}
             let mut delta=[0.0f32;3];
