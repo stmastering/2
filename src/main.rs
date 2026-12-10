@@ -454,7 +454,7 @@ impl App {
                         // If protection was requested but no face was detected, turn it off
                         // and rerun explicitly in unprotected mode instead of silently
                         // leaving the user with an unchanged image.
-                        if self.protect && !face_found && warning.is_none() {
+                        if self.protect && !face_found {
                             self.protect = false;
                             self.res = None;
                             self.mask_tex = None;
