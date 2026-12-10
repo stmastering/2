@@ -177,6 +177,7 @@ fn crop_img(img: &Img, x0: usize, y0: usize, w: usize, h: usize) -> Img {
     Img { w, h, d }
 }
 fn infer(img: &Img) -> Result<Vec<Face>, String> {
+    save_diagnostic(String::new());
     let mut candidates = Vec::new();
     let mut stats = DetectionStats::default();
     if img.w <= TILE && img.h <= TILE {
