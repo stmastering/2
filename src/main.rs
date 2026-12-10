@@ -665,6 +665,10 @@ impl App {
         egui::CentralPanel::default().frame(egui::Frame::none().fill(BG)).show(ctx, |ui| {
             let (rect, resp) = ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
             let painter = ui.painter_at(rect);
+            let space_pan = ui.input(|i| i.key_down(egui::Key::Space));
+            if space_pan && resp.hovered() {
+                ctx.set_cursor_icon(if resp.dragged() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab });
+            }
             let canvas = rect.with_max_y((rect.bottom() - 64.0).max(rect.top() + 1.0));
             if let Some(orig) = &self.orig {
                 let (iw, ih) = (self.size.0 as f32, self.size.1 as f32);
@@ -690,10 +694,14 @@ impl App {
                         }
                     }
                 }
-                if self.brush_enabled && resp.drag_started() {
+                if space_pan && resp.dragged() {
+                    // Space temporarily switches the canvas into hand/pan mode.
+                    self.fit = false;
+                    self.pan += ui.input(|i| i.pointer.delta());
+                } else if self.brush_enabled && resp.drag_started() {
                     self.stroke_starts.push(self.manual_spots.len());
                 }
-                if self.brush_enabled && resp.dragged() {
+                if !space_pan && self.brush_enabled && resp.dragged() {
                     if let Some(pos) = resp.interact_pointer_pos() {
                         if r.contains(pos) {
                             let spot = Spot {
@@ -712,7 +720,7 @@ impl App {
                             }
                         }
                     }
-                } else if resp.dragged() {
+                } else if !space_pan && resp.dragged() {
                     self.fit = false;
                     self.pan += ui.input(|i| i.pointer.delta());
                 }
