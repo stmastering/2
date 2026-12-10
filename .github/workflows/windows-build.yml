@@ -9,6 +9,7 @@ on:
       - feature/single-portrait-detection-fix
       - fix/clear-stale-mask-on-photo-load
       - feature/mediapipe-depth-diagnostics
+      - retouch-studio-0.9
   push:
     branches:
       - main
@@ -18,6 +19,7 @@ on:
       - feature/mediapipe-depth-diagnostics
       - feature/bisenet-face-parsing-experiment
       - feature/defect-visualization-inpainting
+      - retouch-studio-0.9
     paths:
       - ".github/workflows/windows-build.yml"
       - "Cargo.toml"
@@ -28,6 +30,7 @@ on:
       - "tools/RetouchStudio-OpenGL.cmd"
       - "README.txt"
       - "AUDIT_RU.md"
+      - "RETОUCH_STUDIO_09_RU.md"
 
 permissions:
   contents: read
@@ -62,7 +65,7 @@ jobs:
       - name: Upload Windows package
         uses: actions/upload-artifact@v4
         with:
-          name: RetouchStudio-0.8.0-windows-x64
+          name: RetouchStudio-0.9.0-windows-x64
           path: dist/RetouchStudio-*-windows-x64.zip
           if-no-files-found: error
           retention-days: 14
