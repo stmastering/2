@@ -20,6 +20,7 @@ pub mod scrfd;
 pub mod ort_runtime;
 pub mod face_parsing;
 pub mod semantic;
+pub mod layers;
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
