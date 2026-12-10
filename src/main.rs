@@ -451,6 +451,17 @@ impl App {
                 }
                 Ev::Result { gen, rgba, mask_rgba, defects, ms, face_found, warning } => {
                     if gen == self.gen {
+                        // If protection was requested but no face was detected, turn it off
+                        // and rerun explicitly in unprotected mode instead of silently
+                        // leaving the user with an unchanged image.
+                        if self.protect && !face_found && warning.is_none() {
+                            self.protect = false;
+                            self.res = None;
+                            self.mask_tex = None;
+                            self.status = "Лицо не обнаружено — защита отключена автоматически. Повторная обработка без защиты…".into();
+                            self.run();
+                            continue;
+                        }
                         self.res = Some(tex(ctx, "res", self.size.0, self.size.1, &rgba));
                         self.mask_tex = mask_rgba.map(|pixels| tex(ctx, "heal-mask", self.size.0, self.size.1, &pixels));
                         self.busy = false;
