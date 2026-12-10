@@ -75,6 +75,12 @@ fn infer_labels(resized: &image::RgbImage) -> Result<Vec<u8>, String> {
     Ok(labels)
 }
 
+/// Face geometry fields (cx/cy/fw/fh) are normalized by image width.
+/// Keep both crop coordinates in that same width-based coordinate system.
+fn face_center_px(face: &Face, image_width: usize) -> (f32, f32) {
+    (face.cx * image_width as f32, face.cy * image_width as f32)
+}
+
 /// Face-cropped BiSeNet skin mask mapped back to the original image.
 /// Class 1 is skin in the upstream 19-class CelebAMask-HQ contract.
 pub fn skin_mask(img: &Img, face: &Face) -> Result<Vec<f32>, String> {
@@ -121,6 +127,21 @@ pub fn skin_mask(img: &Img, face: &Face) -> Result<Vec<f32>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn portrait_face_crop_uses_width_normalized_vertical_coordinate() {
+        let face = Face::from_detection(
+            [100.0, 400.0, 300.0, 800.0],
+            [[240.0, 480.0], [160.0, 480.0], [200.0, 560.0], [220.0, 640.0], [180.0, 640.0]],
+            0.9,
+            1000,
+        );
+        let (cx, cy) = face_center_px(&face, 1000);
+        assert!((cx - 200.0).abs() < 0.01);
+        assert!((cy - 600.0).abs() < 0.01);
+        // A 1000×2000 portrait must not scale this y-coordinate by image height.
+        assert!((cy - face.cy * 2000.0).abs() > 100.0);
+    }
+
     #[test]
     fn semantic_class_ids_match_upstream_model_contract() {
         assert_eq!(CLASSES, 19);
