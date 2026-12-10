@@ -792,6 +792,31 @@ impl App {
     }
 }
 
+
+fn app_icon() -> egui::IconData {
+    let mut rgba = vec![0u8; 64 * 64 * 4];
+    for y in 0..64 { for x in 0..64 {
+        let edge = (x < 5 && y < 5 && (x as i32-5).pow(2)+(y as i32-5).pow(2)>25)
+            || (x > 58 && y < 5 && (x as i32-58).pow(2)+(y as i32-5).pow(2)>25)
+            || (x < 5 && y > 58 && (x as i32-5).pow(2)+(y as i32-58).pow(2)>25)
+            || (x > 58 && y > 58 && (x as i32-58).pow(2)+(y as i32-58).pow(2)>25);
+        if !edge { let i=(y*64+x)*4; rgba[i..i+4].copy_from_slice(&[31,35,41,255]); }
+    }}
+    let glyphs = [
+        ["11110","10001","10001","11110","10100","10010","10001"],
+        ["01110","10001","10001","10001","10001","10001","01110"]
+    ];
+    for (g, ox, color) in [(0usize,12usize,[230,145,35,255]),(1usize,36usize,[245,245,245,255])] {
+        for (y,row) in glyphs[g].iter().enumerate() { for (x,c) in row.chars().enumerate() {
+            if c=='1' { for py in 0..5 { for px in 0..4 {
+                let xx=ox+x*4+px; let yy=10+y*6+py; let i=(yy*64+xx)*4;
+                rgba[i..i+4].copy_from_slice(&color);
+            }}}
+        }}
+    }
+    egui::IconData { rgba, width:64, height:64 }
+}
+
 fn run_window(renderer: eframe::Renderer, started: &std::cell::Cell<bool>) -> eframe::Result<()> {
     let backend = match renderer {
         eframe::Renderer::Wgpu => "Direct3D 12",
@@ -799,6 +824,7 @@ fn run_window(renderer: eframe::Renderer, started: &std::cell::Cell<bool>) -> ef
     };
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
+            .with_icon(app_icon())
             .with_inner_size([1360.0, 860.0])
             .with_min_inner_size([980.0, 620.0])
             .with_drag_and_drop(true)
