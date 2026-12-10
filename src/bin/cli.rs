@@ -18,7 +18,7 @@ fn main() {
                 retouch::ort_runtime::init().map_err(|e| format!("ONNX Runtime: {e}"))?;
             }
             let acne = std::env::var("RETOUCH_ACNE").as_deref() == Ok("1");
-            photo::export_heal(&mut rgb, &prep, strength, acne, &mut Cache::default(), &Ctl::new()).map_err(|_| "Cancelled")?;
+            photo::export_heal(&mut rgb, &prep, strength, acne, &[], &mut Cache::default(), &Ctl::new()).map_err(|_| "Cancelled")?;
             photo::save_rgb(Path::new(&a[3]), &rgb)?;
             println!("{}×{}, face detected: {}", rgb.width(), rgb.height(), !prep.faces.is_empty());
             Ok::<_, String>(())
