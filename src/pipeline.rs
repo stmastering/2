@@ -68,9 +68,14 @@ impl Prepared {
         // 2. лицо: по нему строятся зоны-исключения (глаза, брови, рот)
         let mut detector_errors = Vec::new();
         let faces = crate::scrfd::detect(&img).unwrap_or_else(|e| {
-            detector_errors.push(format!("SCRFD: {e}"));
+            detector_errors.push(format!("SCRFD error: {e}"));
             Vec::new()
         });
+        if faces.is_empty() {
+            if let Some(report) = crate::scrfd::diagnostic() {
+                detector_errors.push(report);
+            }
+        }
         // SCRFD is the sole face detector. Its bbox and five keypoints are
         // passed unchanged to BiSeNet and the conservative feature exclusions.
         // 3. маски: кожа внутри лица + «настоящая кожа» по цветовому гейту
