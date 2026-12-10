@@ -8,7 +8,7 @@ pub enum BlendMode {
     SoftLight,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Layer {
     pub name: String,
     pub image: Img,
@@ -107,6 +107,6 @@ mod tests {
     fn mismatched_dimensions_are_rejected() {
         let base = img(0.2);
         let layer = Layer::new("bad", Img { w: 1, h: 1, d: vec![0.8; 3] });
-        assert!(composite(&base, &[layer]).unwrap_err().contains("dimensions"));
+        assert!(matches!(composite(&base, &[layer]), Err(message) if message.contains("dimensions")));
     }
 }
