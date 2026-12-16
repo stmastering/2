@@ -233,6 +233,29 @@ pub(crate) fn masks_with_protection(img: &Img, faces: &[Face], soft_all: Plane, 
     Ok(Masks { soft, raw: m, clean, scale: heal_scale })
 }
 
+/// HumanPro-style geometry mask: the MediaPipe face oval defines the editable area,
+/// while dense eye/brow/lip landmarks and the shared image-aware exclusion veto keep
+/// facial features protected. No YCbCr or Lab threshold is used to create this mask.
+/// The original colour/semantic masks remain separate and continue to constrain donors.
+pub fn humanpro_geometry_mask(w: usize, h: usize, faces: &[Face], exclusion: &[f32]) -> Plane {
+    let n = w * h;
+    if w == 0 || h == 0 || exclusion.len() != n {
+        return vec![0.0; n];
+    }
+    let mut out = vec![0.0f32; n];
+    for face in faces.iter().filter(|f| f.has_landmarks()) {
+        let region = face::face_region_mask(w, h, face);
+        let sigma = (face::Geometry::of(face).eye_dist * 0.015).max(1.0);
+        let feathered = blur(&region, w, h, sigma);
+        out.par_iter_mut().enumerate().for_each(|(i, value)| {
+            // Keep the feather inside the face oval; never expand it into hair or background.
+            let keep = (1.0 - exclusion[i]).clamp(0.0, 1.0);
+            *value = (*value).max(region[i] * feathered[i] * keep);
+        });
+    }
+    out
+}
+
 /// Морфологическое закрытие маски (закрыть дырки).
 fn close(mask: &Plane, w: usize, h: usize, r: usize) -> Plane {
     if r == 0 {
@@ -293,6 +316,30 @@ mod tests {
         assert!(masks.soft.iter().all(|&v| v == 0.0));
         assert!(masks.raw.iter().all(|&v| v == 0.0));
         assert!(masks.clean.iter().all(|&v| v == 0.0));
+    }
+
+    #[test]
+    fn humanpro_geometry_mask_is_face_bounded_and_excludes_features() {
+        let face = Face::from_landmarks(
+            [[120.0, 50.0], [40.0, 50.0], [80.0, 90.0], [100.0, 130.0], [60.0, 130.0]],
+            0.9,
+            200,
+        );
+        let (w, h) = (200, 200);
+        let exclusion = face::exclusion_mask(w, h, &face);
+        let mask = humanpro_geometry_mask(w, h, &[face], &exclusion);
+        assert!(mask[90 * w + 80] > 0.5, "central face skin should remain eligible");
+        assert_eq!(mask[50 * w + 40], 0.0, "eye area must stay protected");
+        assert_eq!(mask[130 * w + 80], 0.0, "lip area must stay protected");
+        assert_eq!(mask[0], 0.0, "background must stay outside the face oval");
+    }
+
+    #[test]
+    fn humanpro_geometry_mask_is_empty_without_landmarks() {
+        let (w, h) = (32, 24);
+        let exclusion = vec![0.0; w * h];
+        let mask = humanpro_geometry_mask(w, h, &[Face::empty()], &exclusion);
+        assert!(mask.iter().all(|&value| value == 0.0));
     }
 
     #[test]
