@@ -47,6 +47,8 @@ pub struct Prepared {
     pub scale: f32,
     pub protection_error: Option<String>,
     pub protection_enabled: bool,
+    /// Whether the HumanPro-style landmark geometry mask is selected.
+    pub humanpro_mask_enabled: bool,
     /// Errors from the face detectors, retained for visible diagnostics.
     pub detector_errors: Vec<String>,
     /// найденные лица (с опорными точками)
@@ -63,6 +65,14 @@ impl Prepared {
     }
 
     pub fn with_protection_shared(img: Arc<Img>, protect: bool) -> Prepared {
+        Self::with_options_shared(img, protect, false)
+    }
+
+    pub fn with_options(img: Img, protect: bool, humanpro_mask: bool) -> Prepared {
+        Self::with_options_shared(Arc::new(img), protect, humanpro_mask)
+    }
+
+    pub fn with_options_shared(img: Arc<Img>, protect: bool, humanpro_mask: bool) -> Prepared {
         // 1. цветовая маска кожи по всему кадру
         let (soft_all, raw, scale) = crate::skin::skin_mask(&img);
         // 2. лицо: по нему строятся зоны-исключения (глаза, брови, рот)
@@ -122,6 +132,11 @@ impl Prepared {
             let one = crate::face::exclusion_mask_for_image(img.w, img.h, face, &img);
             for (a, b) in exclusion.iter_mut().zip(one.iter()) { *a = (*a).max(*b); }
         }
+        let skin = if humanpro_mask {
+            crate::skin::humanpro_geometry_mask(img.w, img.h, &faces, &exclusion)
+        } else {
+            skin
+        };
         Prepared {
             img,
             skin: Arc::new(skin),
@@ -131,6 +146,7 @@ impl Prepared {
             scale,
             protection_error,
             protection_enabled: protect,
+            humanpro_mask_enabled: humanpro_mask,
             detector_errors,
             faces: Arc::new(faces),
         }
