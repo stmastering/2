@@ -331,7 +331,7 @@ mod tests {
         assert!(mask[90 * w + 80] > 0.5, "central face skin should remain eligible");
         assert_eq!(mask[50 * w + 40], 0.0, "eye area must stay protected");
         assert_eq!(mask[130 * w + 80], 0.0, "lip area must stay protected");
-        assert_eq!(mask[0], 0.0, "background must stay outside the face oval");
+        assert_eq!(mask[199], 0.0, "background must stay outside the face oval");
     }
 
     #[test]
