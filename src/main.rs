@@ -98,7 +98,7 @@ fn prepare_selected(preview: &mut Option<Img>, prep: &mut Option<Prepared>, cach
 fn warning(p: &Prepared) -> Option<String> {
     if p.protection_error.is_some() {
         Some(SEG_WARNING.into())
-    } else if p.humanpro_mask_enabled && p.faces.is_empty() {
+    } else if p.humanpro_mask_enabled && !p.faces.iter().any(Face::has_landmarks) {
         Some("Геометрическая маска HumanPro требует обнаруженного лица — Heal пропущен".into())
     } else if p.faces.is_empty() && p.protection_enabled && !p.detector_errors.is_empty() {
         Some(format!("Лица не обнаружены; Heal остановлен. Ошибки детекторов: {}", p.detector_errors.join(" | ")))
@@ -568,7 +568,7 @@ impl App {
                 let humanpro_label = RichText::new("Геометрическая маска HumanPro (эксперимент)").color(MUTED).size(14.0);
                 let humanpro_toggle = egui::Checkbox::new(&mut self.humanpro_mask, humanpro_label);
                 if ui.add_enabled(!self.writing, humanpro_toggle)
-                    .on_hover_text("Использует контур лица и 478 ориентиров MediaPipe вместо цветового порога для области ретуши. Цветовая/семантическая маски остаются ограничителями донорских пикселей. Детектор SCRFD не меняется.")
+                    .on_hover_text("Использует контур лица и 478 ориентиров MediaPipe вместо цветового порога для области ретуши. Цветовая маска и включённая семантическая защита продолжают ограничивать донорские пиксели. Детектор SCRFD не меняется.")
                     .changed() {
                     self.last_change = None;
                     if self.healed { self.res = None; self.run(); }
