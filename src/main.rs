@@ -98,7 +98,7 @@ fn prepare_selected(preview: &mut Option<Img>, prep: &mut Option<Prepared>, cach
 fn warning(p: &Prepared) -> Option<String> {
     if p.protection_error.is_some() {
         Some(SEG_WARNING.into())
-    } else if p.humanpro_mask_enabled && !p.faces.iter().any(Face::has_landmarks) {
+    } else if p.humanpro_mask_enabled && !p.faces.iter().any(|f| f.has_landmarks() && f.contour_len >= 3) {
         Some("Геометрическая маска HumanPro требует обнаруженного лица — Heal пропущен".into())
     } else if p.faces.is_empty() && p.protection_enabled && !p.detector_errors.is_empty() {
         Some(format!("Лица не обнаружены; Heal остановлен. Ошибки детекторов: {}", p.detector_errors.join(" | ")))
