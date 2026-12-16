@@ -243,7 +243,7 @@ pub fn humanpro_geometry_mask(w: usize, h: usize, faces: &[Face], exclusion: &[f
         return vec![0.0; n];
     }
     let mut out = vec![0.0f32; n];
-    for face in faces.iter().filter(|f| f.has_landmarks()) {
+    for face in faces.iter().filter(|f| f.has_landmarks() && f.contour_len >= 3) {
         let region = face::face_region_mask(w, h, face);
         let sigma = (face::Geometry::of(face).eye_dist * 0.015).max(1.0);
         let feathered = blur(&region, w, h, sigma);
@@ -320,11 +320,16 @@ mod tests {
 
     #[test]
     fn humanpro_geometry_mask_is_face_bounded_and_excludes_features() {
-        let face = Face::from_landmarks(
+        let mut face = Face::from_landmarks(
             [[120.0, 50.0], [40.0, 50.0], [80.0, 90.0], [100.0, 130.0], [60.0, 130.0]],
             0.9,
             200,
         );
+        face.contour[0] = [20.0, 10.0];
+        face.contour[1] = [140.0, 10.0];
+        face.contour[2] = [140.0, 170.0];
+        face.contour[3] = [20.0, 170.0];
+        face.contour_len = 4;
         let (w, h) = (200, 200);
         let exclusion = face::exclusion_mask(w, h, &face);
         let mask = humanpro_geometry_mask(w, h, &[face], &exclusion);
@@ -338,7 +343,9 @@ mod tests {
     fn humanpro_geometry_mask_is_empty_without_landmarks() {
         let (w, h) = (32, 24);
         let exclusion = vec![0.0; w * h];
-        let mask = humanpro_geometry_mask(w, h, &[Face::empty()], &exclusion);
+        let mut face = Face::empty();
+        face.contour_len = 0;
+        let mask = humanpro_geometry_mask(w, h, &[face], &exclusion);
         assert!(mask.iter().all(|&value| value == 0.0));
     }
 
