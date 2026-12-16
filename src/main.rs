@@ -24,9 +24,9 @@ const SEG_WARNING: &str = "Не удалось применить защиту M
 enum Cmd {
     Load { gen: u64, path: PathBuf },
     Clear,
-    Run { gen: u64, s: f32, protect: bool, acne: bool },
-    Export { path: PathBuf, s: f32, protect: bool, acne: bool },
-    Batch { files: Vec<PathBuf>, dir: PathBuf, s: f32, protect: bool, acne: bool },
+    Run { gen: u64, s: f32, protect: bool, acne: bool, humanpro_mask: bool },
+    Export { path: PathBuf, s: f32, protect: bool, acne: bool, humanpro_mask: bool },
+    Batch { files: Vec<PathBuf>, dir: PathBuf, s: f32, protect: bool, acne: bool, humanpro_mask: bool },
 }
 
 struct Job { cmd: Cmd, ctl: Ctl }
@@ -84,20 +84,22 @@ fn thumbnails(rx: Receiver<ThumbJob>, tx: Sender<Ev>, ctx: egui::Context) {
     }
 }
 
-fn prepare_selected(preview: &mut Option<Img>, prep: &mut Option<Prepared>, cache: &mut Cache, protect: bool) {
+fn prepare_selected(preview: &mut Option<Img>, prep: &mut Option<Prepared>, cache: &mut Cache, protect: bool, humanpro_mask: bool) {
     let img = preview.take().map(Arc::new).or_else(|| {
-        prep.as_ref().filter(|p| p.protection_enabled != protect).map(|p| p.img.clone())
+        prep.as_ref().filter(|p| p.protection_enabled != protect || p.humanpro_mask_enabled != humanpro_mask).map(|p| p.img.clone())
     });
     if let Some(img) = img {
         *prep = None;
         *cache = Cache::default();
-        *prep = Some(Prepared::with_protection_shared(img, protect));
+        *prep = Some(Prepared::with_options_shared(img, protect, humanpro_mask));
     }
 }
 
 fn warning(p: &Prepared) -> Option<String> {
     if p.protection_error.is_some() {
         Some(SEG_WARNING.into())
+    } else if p.humanpro_mask_enabled && !p.faces.iter().any(|f| f.has_landmarks() && f.contour_len >= 3) {
+        Some("Геометрическая маска HumanPro требует обнаруженного лица — Heal пропущен".into())
     } else if p.faces.is_empty() && p.protection_enabled && !p.detector_errors.is_empty() {
         Some(format!("Лица не обнаружены; Heal остановлен. Ошибки детекторов: {}", p.detector_errors.join(" | ")))
     } else if p.faces.is_empty() && p.protection_enabled {
@@ -138,11 +140,11 @@ fn worker(rx: Receiver<Job>, tx: Sender<Ev>, ctx: egui::Context, max_side: u32) 
                 full = Some(rgb);
                 preview = Some(pv);
             }
-            Cmd::Run { gen, s, protect, acne } => {
+            Cmd::Run { gen, s, protect, acne, humanpro_mask } => {
                 let t = Instant::now();
                 let result = (|| {
                     ctl.check()?;
-                    prepare_selected(&mut preview, &mut prep, &mut cache, protect);
+                    prepare_selected(&mut preview, &mut prep, &mut cache, protect, humanpro_mask);
                     let p = prep.as_ref().ok_or(retouch::Cancelled)?;
                     let o = pipeline::run(p, &params(s, acne), &mut cache, &ctl)?;
                     Ok::<_, retouch::Cancelled>((o, p.faces.iter().any(Face::has_landmarks), warning(p)))
@@ -152,11 +154,11 @@ fn worker(rx: Receiver<Job>, tx: Sender<Ev>, ctx: egui::Context, max_side: u32) 
                     _ => send(Ev::Cancelled { gen }),
                 }
             }
-            Cmd::Export { path, s, protect, acne } => {
+            Cmd::Export { path, s, protect, acne, humanpro_mask } => {
                 let result = (|| {
                     ctl.check().map_err(|_| "Сохранение отменено".to_string())?;
                     let mut rgb = full.as_ref().ok_or("Нет открытого кадра")?.clone();
-                    prepare_selected(&mut preview, &mut prep, &mut cache, protect);
+                    prepare_selected(&mut preview, &mut prep, &mut cache, protect, humanpro_mask);
                     let p = prep.as_ref().ok_or("Нет открытого кадра")?;
                     if s > 0.0 { if let Some(msg) = warning(p) { return Err(msg.into()); } }
                     photo::export_heal(&mut rgb, p, s, acne, &mut cache, &ctl).map_err(|_| "Сохранение отменено".to_string())?;
@@ -167,7 +169,7 @@ fn worker(rx: Receiver<Job>, tx: Sender<Ev>, ctx: egui::Context, max_side: u32) 
                     Err(e) => send(Ev::Error(e)),
                 }
             }
-            Cmd::Batch { files, dir, s, protect, acne } => {
+            Cmd::Batch { files, dir, s, protect, acne, humanpro_mask } => {
                 let total = files.len();
                 let mut ok = 0;
                 let mut error = None;
@@ -179,7 +181,7 @@ fn worker(rx: Receiver<Job>, tx: Sender<Ev>, ctx: egui::Context, max_side: u32) 
                     let result = (|| {
                         let mut rgb = load_rgb(p)?;
                         sub.check().map_err(|_| "Отменено".to_string())?;
-                        let prepared = Prepared::with_protection(Img::preview(&rgb, max_side), protect);
+                        let prepared = Prepared::with_options(Img::preview(&rgb, max_side), protect, humanpro_mask);
                         if s > 0.0 { if let Some(msg) = warning(&prepared) { return Err(msg.into()); } }
                         photo::export_heal(&mut rgb, &prepared, s, acne, &mut Cache::default(), &sub).map_err(|_| "Отменено".to_string())?;
                         save_rgb(&unique(&dir, &stem), &rgb)
@@ -215,6 +217,7 @@ struct App {
     protect: bool,
     /// второй источник кандидатов (внешний детектор), доступен если есть модель
     acne: bool,
+    humanpro_mask: bool,
     gen: u64,
     busy: bool,
     writing: bool,
@@ -284,7 +287,7 @@ impl App {
         let max_side = gpu_limit.min(photo::ANALYSIS_SIDE);
         std::thread::spawn(move || worker(wrx, wtx, ctx, max_side));
         let mut app = App {
-            tx, thumbs, rx, ctl: Ctl::new(), items: vec![], sel: None, strength: 0.45, healed: false, protect: true, acne: false, gen: 0, busy: false, writing: false, last_change: None,
+            tx, thumbs, rx, ctl: Ctl::new(), items: vec![], sel: None, strength: 0.45, healed: false, protect: true, acne: false, humanpro_mask: false, gen: 0, busy: false, writing: false, last_change: None,
             orig: None, res: None, mask_tex: None, show_mask: false, mask_opacity: 0.68, size: (0, 0), full_size: (0, 0), status: "Нет выбранного файла".into(), show_orig: false, zoom: 1.0,
             pan: egui::Vec2::ZERO, fit: true, cur: None,
             #[cfg(test)]
@@ -335,6 +338,12 @@ impl App {
         self.gen += 1;
         self.orig = None;
         self.res = None;
+        // A mask belongs to the previously selected image. Never keep its
+        // overlay visible while the next image is loading or after a load error.
+        self.mask_tex = None;
+        self.show_mask = false;
+        self.size = (0, 0);
+        self.full_size = (0, 0);
         self.cur = None;
         self.last_change = None;
         self.show_orig = false;
@@ -355,7 +364,7 @@ impl App {
         if self.orig.is_none() || !self.healed || self.writing { return; }
         self.gen += 1;
         self.show_orig = false;
-        self.start(Cmd::Run { gen: self.gen, s: self.strength, protect: self.protect, acne: self.acne });
+        self.start(Cmd::Run { gen: self.gen, s: self.strength, protect: self.protect, acne: self.acne, humanpro_mask: self.humanpro_mask });
     }
     fn save_current(&mut self) {
         let Some(src) = self.cur.clone() else { return };
@@ -363,7 +372,7 @@ impl App {
         let Some(dest) = pick_save_path(&src, &stem) else { return };
         self.writing = true;
         self.status = "Сохранение в полном разрешении…".into();
-        self.start(Cmd::Export { path: dest, s: self.strength, protect: self.protect, acne: self.acne });
+        self.start(Cmd::Export { path: dest, s: self.strength, protect: self.protect, acne: self.acne, humanpro_mask: self.humanpro_mask });
     }
     fn batch(&mut self) {
         if self.items.is_empty() {
@@ -373,7 +382,7 @@ impl App {
         self.writing = true;
         self.status = "Пакетная обработка…".into();
         let files = self.items.iter().map(|i| i.path.clone()).collect();
-        self.start(Cmd::Batch { files, dir, s: self.strength, protect: self.protect, acne: self.acne });
+        self.start(Cmd::Batch { files, dir, s: self.strength, protect: self.protect, acne: self.acne, humanpro_mask: self.humanpro_mask });
     }
 }
 
@@ -551,6 +560,15 @@ impl App {
                 let toggle = egui::Checkbox::new(&mut self.protect, label);
                 if ui.add_enabled(!self.writing, toggle)
                     .on_hover_text("MediaPipe ограничивает ретушь кожей лица; уши, шея, волосы, одежда и фон защищены. Можно отключить вручную.")
+                    .changed() {
+                    self.last_change = None;
+                    if self.healed { self.res = None; self.run(); }
+                }
+                ui.add_space(14.0);
+                let humanpro_label = RichText::new("Геометрическая маска HumanPro (эксперимент)").color(MUTED).size(14.0);
+                let humanpro_toggle = egui::Checkbox::new(&mut self.humanpro_mask, humanpro_label);
+                if ui.add_enabled(!self.writing, humanpro_toggle)
+                    .on_hover_text("Использует контур лица и 478 ориентиров MediaPipe вместо цветового порога для области ретуши. Цветовая маска и включённая семантическая защита продолжают ограничивать донорские пиксели. Детектор SCRFD не меняется.")
                     .changed() {
                     self.last_change = None;
                     if self.healed { self.res = None; self.run(); }
@@ -772,6 +790,7 @@ mod tests {
             healed: false,
             protect: false,
             acne: false,
+            humanpro_mask: false,
             gen: 0,
             busy: false,
             writing: false,
@@ -792,6 +811,21 @@ mod tests {
             top_buttons: Vec::new(),
         };
         (app, ctx)
+    }
+
+    #[test]
+    fn selecting_a_new_photo_clears_the_previous_mask_overlay() {
+        let (mut app, _ctx) = headless(2);
+        app.sel = Some(0);
+        app.show_mask = true;
+        app.size = (640, 480);
+        app.full_size = (1280, 960);
+
+        app.reset_view();
+
+        assert!(!app.show_mask, "старую красную маску нельзя показывать на новом фото");
+        assert_eq!(app.size, (0, 0), "размер старой маски должен сбрасываться");
+        assert_eq!(app.full_size, (0, 0), "размер старого кадра должен сбрасываться");
     }
 
     #[test]
