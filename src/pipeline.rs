@@ -120,11 +120,11 @@ impl Prepared {
         faces.sort_by(|a, b| b.score.total_cmp(&a.score));
         faces.truncate(12);
         // 3. маски: кожа внутри лица + «настоящая кожа» по цветовому гейту
-        let (skin, raw, clean, mask_scale, protection_error) = match crate::skin::masks_with_protection(&img, &faces, soft_all, raw, scale, protect) {
-            Ok(m) => (m.soft, m.raw, m.clean, m.scale, None),
+        let (skin, raw, clean, protection_error) = match crate::skin::masks_with_protection(&img, &faces, soft_all, raw, scale, protect) {
+            Ok(m) => (m.soft, m.raw, m.clean, None),
             Err(err) => {
                 let empty = vec![0.0; img.w * img.h];
-                (empty.clone(), empty.clone(), empty, scale, Some(err))
+                (empty.clone(), empty.clone(), empty, Some(err))
             }
         };
         let mut exclusion = vec![0.0f32; img.w * img.h];
@@ -143,7 +143,7 @@ impl Prepared {
             raw: Arc::new(raw),
             clean: Arc::new(clean),
             exclusion: Arc::new(exclusion),
-            scale: mask_scale,
+            scale,
             protection_error,
             protection_enabled: protect,
             humanpro_mask_enabled: humanpro_mask,
